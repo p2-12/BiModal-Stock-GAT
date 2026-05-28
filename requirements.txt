@@ -1,6 +1,6 @@
 numpy
 pandas
-yfinance
+pyyaml
 scikit-learn
 tqdm
 torch
@@ -14,3 +14,5 @@ streamlit
 plotly
 requests
 mlflow
+pytest
+xgboost

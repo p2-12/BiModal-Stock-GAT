@@ -34,6 +34,7 @@ class CorrWeightedGAT(nn.Module):
         edge_attr_dim: int,
         dropout: float,
         out_dim: int,
+        dual_head: bool = False,
     ):
         super().__init__()
         self.price_encoder = price_encoder
@@ -64,11 +65,18 @@ class CorrWeightedGAT(nn.Module):
             in_dim = gat_hidden
         self.convs = nn.ModuleList(convs)
 
-        self.head = nn.Sequential(
+        self.dual_head = dual_head
+        self.class_head = nn.Sequential(
             nn.Linear(gat_hidden + fusion_dim, gat_hidden),
             nn.GELU(),
             nn.Dropout(dropout),
             nn.Linear(gat_hidden, out_dim),
+        )
+        self.reg_head = nn.Sequential(
+            nn.Linear(gat_hidden + fusion_dim, gat_hidden),
+            nn.GELU(),
+            nn.Dropout(dropout),
+            nn.Linear(gat_hidden, 1),
         )
 
     def forward(self, price, text, text_mask, edge_index, edge_attr):
@@ -81,5 +89,8 @@ class CorrWeightedGAT(nn.Module):
             g = conv(g, edge_index, edge_attr=edge_attr)
             g = F.gelu(g)
 
-        logits = self.head(torch.cat([fused, g], dim=-1))
-        return logits
+        features = torch.cat([fused, g], dim=-1)
+        logits = self.class_head(features)
+        if not self.dual_head:
+            return logits
+        return {"logits": logits, "pred_return": self.reg_head(features).squeeze(-1)}

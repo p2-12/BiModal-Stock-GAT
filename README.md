@@ -13,8 +13,20 @@ This project now includes dedicated pipeline entrypoints in `src/pipeline/` and 
 ```bash
 python -m src.pipeline.train \
   --config-dir configs \
-  --dataset artifacts/graph_dataset.pt
+  --dataset artifacts/graph_dataset.pt \
+  --output-dir artifacts \
+  --run-baselines
 ```
+
+Training now writes a serving bundle into `artifacts/`:
+
+- `model.pt`
+- `scaler.json`
+- `calibration.json`
+- `artifact_manifest.json`
+
+The default target is a 30-calendar-day return label using the first available trading
+close on or after the target date. Splits are chronological with a 30-day embargo.
 
 ### 2) Re-training run (new cut date + benchmark gate)
 
@@ -64,10 +76,22 @@ Automatic promote-to-staging logic is handled by `src/pipeline/retrain.py`, whic
 
 A new `app/` package provides:
 - FastAPI backend for prediction, graph snapshots, MLflow metrics, and live monitor endpoints.
-- Streamlit frontend with 3 tabs:
-  1. Network View
-  2. Training & Evaluation
-  3. Live Inference Monitor
+- Streamlit frontend with 4 tabs:
+  1. Portfolio Signals
+  2. Network View
+  3. Training & Evaluation
+  4. Sources & Monitor
+
+Key API endpoints:
+
+- `POST /predict/portfolio`: 30-day portfolio/candidate decision-support signals.
+- `POST /graph/snapshot`: historical label graph view for a cached artifact date.
+- `GET /graph/metadata`: available artifact dates/tickers and latest date.
+- `GET /sources/health`: configured source stack and artifact/model freshness.
+
+For personal research defaults, historical training data uses Stooq; serving is wired for
+Alpha Vantage daily prices and news/sentiment, SEC EDGAR filings, and GDELT broad news.
+Set `ALPHA_VANTAGE_API_KEY` and `SEC_USER_AGENT` before enabling live refresh workflows.
 
 ### Local deployment
 

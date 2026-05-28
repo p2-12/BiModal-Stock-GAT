@@ -4,10 +4,16 @@ import time
 
 import numpy as np
 import pandas as pd
-from defeatbeta_api.data.ticker import Ticker
+import requests
 
 from .graph_dataset import GraphArrays
-from .news import FinBERTEmbedder, NewsConfig, NewsIndex
+from .news import (
+    FinBERTEmbedder,
+    NewsAggregator,
+    NewsConfig,
+    NewsIndex,
+    OpenSourceNewsProvider,
+)
 from .price_features import (
     FEATURE_COLS,
     compute_regime_features,
@@ -27,6 +33,8 @@ def _cache_piece_path(cache_path, tag):
 
 
 def _defeatbeta_price_one(ticker, start, end, max_retries, base_sleep, jitter):
+    from defeatbeta_api.data.ticker import Ticker
+
     last_err = None
     for attempt in range(max_retries):
         try:
@@ -72,6 +80,49 @@ def _defeatbeta_price_one(ticker, start, end, max_retries, base_sleep, jitter):
     raise RuntimeError(f"defeatbeta price download failed for {ticker}: {last_err}")
 
 
+def _stooq_symbol(ticker: str) -> str:
+    ticker = ticker.strip().lower()
+    if "." in ticker:
+        return ticker
+    return f"{ticker}.us"
+
+
+def _stooq_price_one(ticker, start, end, max_retries, base_sleep, jitter):
+    last_err = None
+    d1 = pd.to_datetime(start).strftime("%Y%m%d")
+    d2 = pd.to_datetime(end).strftime("%Y%m%d")
+    url = f"https://stooq.com/q/d/l/?s={_stooq_symbol(ticker)}&d1={d1}&d2={d2}&i=d"
+    for attempt in range(max_retries):
+        try:
+            resp = requests.get(url, timeout=30)
+            resp.raise_for_status()
+            from io import StringIO
+
+            df = pd.read_csv(StringIO(resp.text))
+            if df.empty or "Date" not in df.columns:
+                raise RuntimeError(f"Empty Stooq result for {ticker}")
+            df["Date"] = pd.to_datetime(df["Date"]).dt.tz_localize(None)
+            df = df.rename(
+                columns={
+                    "Date": "report_date",
+                    "Open": "Open",
+                    "High": "High",
+                    "Low": "Low",
+                    "Close": "Close",
+                    "Volume": "Volume",
+                }
+            )
+            out = df[["report_date", "Open", "High", "Low", "Close", "Volume"]]
+            out = out.drop_duplicates(subset=["report_date"]).sort_values("report_date")
+            out = out.set_index("report_date")
+            return out.replace([np.inf, -np.inf], np.nan).ffill().bfill()
+        except Exception as exc:  # noqa: PERF203
+            last_err = exc
+            sleep_s = base_sleep * (2**attempt) + random.random() * jitter
+            time.sleep(sleep_s)
+    raise RuntimeError(f"Stooq price download failed for {ticker}: {last_err}")
+
+
 def download_prices(
     tickers,
     start,
@@ -83,9 +134,10 @@ def download_prices(
     base_sleep=0.5,
     jitter=0.25,
     inter_batch_sleep=0.05,
+    source="stooq",
 ):
     """
-    defeatbeta-api downloader (yfinance replacement) that preserves your downstream expectations:
+    Historical daily downloader that preserves downstream expectations:
 
       - returns a DataFrame with MultiIndex columns (ticker, field)
       - each per-ticker field frame has columns: Open, High, Low, Close, Volume
@@ -94,8 +146,8 @@ def download_prices(
           * per-ticker caches to avoid refetching if only a few names change
 
     Notes:
-      - auto_adjust is kept only for signature compatibility
-        (defeatbeta often serves adjusted-like series).
+      - Stooq is the default free historical source for personal research/backtests.
+      - auto_adjust is kept only for signature compatibility.
       - batching params are used only for pacing + cache grouping (not for a single bulk API call).
     """
     tickers = list(dict.fromkeys(tickers))
@@ -131,9 +183,16 @@ def download_prices(
                 except FileNotFoundError:
                     pass
 
-            df = _defeatbeta_price_one(
-                t, start, end, max_retries=max_retries, base_sleep=base_sleep, jitter=jitter
-            )
+            if source == "stooq":
+                df = _stooq_price_one(
+                    t, start, end, max_retries=max_retries, base_sleep=base_sleep, jitter=jitter
+                )
+            elif source == "defeatbeta":
+                df = _defeatbeta_price_one(
+                    t, start, end, max_retries=max_retries, base_sleep=base_sleep, jitter=jitter
+                )
+            else:
+                raise ValueError("source must be one of {'stooq', 'defeatbeta'}")
             per[t] = df
 
             if tcache is not None:
@@ -141,7 +200,7 @@ def download_prices(
 
             time.sleep(inter_batch_sleep + random.random() * jitter)
 
-    # combine into MultiIndex dataframe like yf.download(..., group_by="ticker")
+    # combine into the MultiIndex shape expected downstream: (ticker, field)
     parts = {}
     for t, df in per.items():
         if df is None or df.empty:
@@ -228,12 +287,24 @@ def _market_proxy_from_universe(per_ticker_frames):
     return proxy
 
 
-def build_aligned_feature_panel(tickers, start, end, cache_prices=None):
-    raw = download_prices(tickers, start, end, cache_path=cache_prices, auto_adjust=True)
+def build_aligned_feature_panel(
+    tickers, start, end, cache_prices=None, price_source="stooq", market_proxy_ticker="SPY"
+):
+    download_tickers = list(dict.fromkeys([*tickers, market_proxy_ticker]))
+    raw = download_prices(
+        download_tickers,
+        start,
+        end,
+        cache_path=cache_prices,
+        auto_adjust=True,
+        source=price_source,
+    )
     per = to_per_ticker_frames(raw, tickers)
 
-    # regime from universe proxy (no SPY call)
-    proxy_df = _market_proxy_from_universe(per)
+    all_per = to_per_ticker_frames(raw, download_tickers)
+    proxy_df = all_per.get(market_proxy_ticker)
+    if proxy_df is None or proxy_df.empty:
+        proxy_df = _market_proxy_from_universe(per)
     regime_df = compute_regime_features(proxy_df)
 
     feats = {}
@@ -286,10 +357,13 @@ def build_graph_arrays(
     horizon,
     stride,
     use_text,
+    forecast_horizon_days=None,
     news_lookback_days=3,
     finbert_model="ProsusAI/finbert",
     cache_prices=None,
     max_text_length=256,
+    price_source="stooq",
+    market_proxy_ticker="SPY",
 ):
     """
     Create arrays for dynamic-graph snapshots aligned by date.
@@ -298,11 +372,18 @@ def build_graph_arrays(
       - price:      [T, S, L, F]
       - text:       [T, S, D]
       - text_mask:  [T, S]
-      - future_ret: [T, S]
+      - future_ret: [T, S] when forecast_horizon_days is set, else [T, S, H]
       - dates:      list[str]
       - tickers:    list[str] (may be reduced only if some tickers truly have no usable data)
     """
-    dates, feats = build_aligned_feature_panel(tickers, start, end, cache_prices=cache_prices)
+    dates, feats = build_aligned_feature_panel(
+        tickers,
+        start,
+        end,
+        cache_prices=cache_prices,
+        price_source=price_source,
+        market_proxy_ticker=market_proxy_ticker,
+    )
 
     # Use only tickers that actually produced features
     tickers_used = [t for t in tickers if t in feats]
@@ -312,23 +393,33 @@ def build_graph_arrays(
     S = len(tickers_used)
     F = len(FEATURE_COLS)
 
-    # Future return CURVE per ticker (aligned to common dates)
-    future_ret_by_t = {}
-    for t in tickers_used:
-        f = feats[t]
-        future_ret_by_t[t] = future_log_return_curve(f["Close"], horizon=horizon)  # [T_total, H]
-
-    # snapshot indices (ensure enough history + enough future)
+    date_index = pd.DatetimeIndex(dates)
     start_i = lookback
-    end_i = len(dates) - horizon
-    idxs = list(range(start_i, end_i, stride))
+    if forecast_horizon_days is None:
+        end_i = len(dates) - horizon
+        idxs = list(range(start_i, end_i, stride))
+        label_dates = None
+    else:
+        valid = []
+        label_dates = []
+        for i in range(start_i, len(dates), stride):
+            target_date = pd.Timestamp(dates[i]) + pd.Timedelta(days=forecast_horizon_days)
+            target_i = int(date_index.searchsorted(target_date, side="left"))
+            if target_i < len(dates):
+                valid.append(i)
+                label_dates.append(dates[target_i].strftime("%Y-%m-%d"))
+        idxs = valid
     if len(idxs) == 0:
         raise RuntimeError(
             "No snapshots available: increase date range or reduce lookback/horizon/stride."
         )
 
     price_arr = np.zeros((len(idxs), S, lookback, F), dtype=np.float32)
-    ret_arr = np.zeros((len(idxs), S, horizon), dtype=np.float32)
+    ret_arr = (
+        np.zeros((len(idxs), S), dtype=np.float32)
+        if forecast_horizon_days is not None
+        else np.zeros((len(idxs), S, horizon), dtype=np.float32)
+    )
 
     for ti, tkr in enumerate(tickers_used):
         f = feats[tkr]
@@ -338,11 +429,25 @@ def build_graph_arrays(
             raise RuntimeError(f"Ticker {tkr} missing engineered columns: {missing}")
 
         X = f[FEATURE_COLS].to_numpy(np.float32)  # [T_total, F]
-        rcurve = future_ret_by_t[tkr].to_numpy(np.float32)  # [T_total, H]
+        close = f["Close"]
+        rcurve = (
+            None
+            if forecast_horizon_days is not None
+            else future_log_return_curve(close, horizon=horizon).to_numpy(np.float32)
+        )
 
         for si, i in enumerate(idxs):
             price_arr[si, ti] = X[i - lookback : i, :]
-            ret_arr[si, ti, :] = rcurve[i, :]
+            if forecast_horizon_days is None:
+                ret_arr[si, ti, :] = rcurve[i, :]
+            else:
+                target_i = int(
+                    date_index.searchsorted(
+                        pd.Timestamp(dates[i]) + pd.Timedelta(days=forecast_horizon_days),
+                        side="left",
+                    )
+                )
+                ret_arr[si, ti] = np.log(close.iloc[target_i] / close.iloc[i])
 
     # Optional news
     D_text = 768
@@ -351,12 +456,29 @@ def build_graph_arrays(
 
     if use_text:
         ncfg = NewsConfig(lookback_days=news_lookback_days)
-        nidx = NewsIndex(tickers=tickers_used, cfg=ncfg)
+
+        # Build events from provider(s), then index them
+        provider = OpenSourceNewsProvider(ncfg)
+        aggregator = NewsAggregator([provider])
+
+        # Cover full range needed by all snapshots + lookback
+        min_date = pd.to_datetime(dates[min(idxs)]).to_pydatetime()
+        max_date = pd.to_datetime(dates[max(idxs)]).to_pydatetime()
+        start_utc = min_date - pd.Timedelta(days=news_lookback_days)
+        end_utc = max_date + pd.Timedelta(days=1)
+
+        events = aggregator.fetch_filtered(
+            tickers=tickers_used,
+            start_utc=pd.Timestamp(start_utc, tz="UTC").to_pydatetime(),
+            end_utc=pd.Timestamp(end_utc, tz="UTC").to_pydatetime(),
+        )
+
+        nidx = NewsIndex(events=events, lookback_days=news_lookback_days)
 
         texts = []
         keys = []
         for si, i in enumerate(idxs):
-            d = dates[i]
+            d = pd.Timestamp(dates[i])
             for ti, tkr in enumerate(tickers_used):
                 txt = nidx.get_window_text(tkr, d)
                 keys.append((si, ti))
@@ -383,4 +505,5 @@ def build_graph_arrays(
         future_ret=ret_arr,
         dates=[dates[i].strftime("%Y-%m-%d") for i in idxs],
         tickers=tickers_used,
+        label_dates=label_dates,
     )

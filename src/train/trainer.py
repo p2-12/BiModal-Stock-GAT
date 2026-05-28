@@ -21,6 +21,9 @@ import torch
 import torch.nn as nn
 from torch_geometric.loader import DataLoader
 
+from src.data.price_features import FEATURE_COLS
+from src.data.scaling import PriceFeatureScaler
+
 from .labels import thresholds_from_train, to_3class_labels
 
 
@@ -28,6 +31,7 @@ from .labels import thresholds_from_train, to_3class_labels
 class TrainResult:
     best_state_dict: dict
     history: dict
+    scaler: PriceFeatureScaler | None = None
 
 
 def set_seed(seed: int) -> None:
@@ -45,11 +49,56 @@ def pick_device() -> str:
     return "cpu"
 
 
-def make_time_splits(n: int, train_frac: float = 0.7, val_frac: float = 0.15):
+def make_time_splits(
+    n: int,
+    train_frac: float = 0.7,
+    val_frac: float = 0.15,
+    dates: list[str] | None = None,
+    embargo_days: int = 0,
+):
     n_train = int(n * train_frac)
     n_val = int(n * val_frac)
     idx = np.arange(n)
-    return idx[:n_train], idx[n_train : n_train + n_val], idx[n_train + n_val :]
+    tr = idx[:n_train]
+    va = idx[n_train : n_train + n_val]
+    te = idx[n_train + n_val :]
+    if dates is None or embargo_days <= 0 or len(dates) != n:
+        return tr, va, te
+
+    d = np.asarray(dates, dtype="datetime64[D]")
+    train_cutoff = d[tr[-1]] + np.timedelta64(embargo_days, "D") if len(tr) else d[0]
+    va = va[d[va] > train_cutoff]
+    if len(va):
+        val_cutoff = d[va[-1]] + np.timedelta64(embargo_days, "D")
+    else:
+        val_cutoff = train_cutoff
+    te = te[d[te] > val_cutoff]
+    return tr, va, te
+
+
+def scalar_regression_target(y_reg: torch.Tensor) -> torch.Tensor:
+    if y_reg.ndim == 1:
+        return y_reg
+    if y_reg.ndim == 2:
+        return y_reg[:, -1]
+    return y_reg.view(-1)
+
+
+def model_logits_and_return(out):
+    if isinstance(out, dict):
+        return out["logits"], out.get("pred_return")
+    return out, None
+
+
+def prepare_data_item(data, task, lo=None, hi=None, scaler: PriceFeatureScaler | None = None):
+    if not hasattr(data, "y_reg"):
+        data.y_reg = data.y.clone()
+    if scaler is not None:
+        data.price = scaler.transform_tensor(data.price)
+    if task in {"classify", "dual"}:
+        y = scalar_regression_target(data.y_reg).detach().cpu().numpy()
+        data.y = torch.tensor(to_3class_labels(y, lo, hi), dtype=torch.long)
+    return data
 
 
 def train_node_model(
@@ -63,40 +112,48 @@ def train_node_model(
     patience,
     label_mode="std",
     threshold_k=0.5,
+    regression_loss_weight=0.2,
     device=None,
     splits=None,
+    embargo_days=0,
+    scaler: PriceFeatureScaler | None = None,
     print_every=1,
     logger=None,
 ):
     device = device or pick_device()
-    tr_idx, va_idx, te_idx = splits if splits is not None else make_time_splits(len(dataset))
+    dates = getattr(getattr(dataset, "arr", None), "dates", None)
+    tr_idx, va_idx, te_idx = (
+        splits
+        if splits is not None
+        else make_time_splits(len(dataset), dates=dates, embargo_days=embargo_days)
+    )
     lo = hi = None
-    if task == "classify":
+    if task in {"classify", "dual"}:
         train_future = np.stack([dataset[i].y.detach().cpu().numpy() for i in tr_idx], axis=0)
         lo, hi = thresholds_from_train(train_future, mode=label_mode, k=threshold_k)
 
-    def transform_item(data):
-        if not hasattr(data, "y_reg"):
-            data.y_reg = data.y.clone()
-        if task == "classify":
-            y = data.y_reg.detach().cpu().numpy()
-            y = y[:, -1] if y.ndim == 2 else y
-            data.y = torch.tensor(to_3class_labels(y, lo, hi), dtype=torch.long)
-        return data
+    scaler = scaler or PriceFeatureScaler.fit_dataset(dataset, tr_idx, FEATURE_COLS)
 
     tr_loader = DataLoader(
-        [transform_item(dataset[i]) for i in tr_idx], batch_size=batch_size, shuffle=True
+        [prepare_data_item(dataset[i], task, lo, hi, scaler) for i in tr_idx],
+        batch_size=batch_size,
+        shuffle=True,
     )
     va_loader = DataLoader(
-        [transform_item(dataset[i]) for i in va_idx], batch_size=batch_size, shuffle=False
+        [prepare_data_item(dataset[i], task, lo, hi, scaler) for i in va_idx],
+        batch_size=batch_size,
+        shuffle=False,
     )
     te_loader = DataLoader(
-        [transform_item(dataset[i]) for i in te_idx], batch_size=batch_size, shuffle=False
+        [prepare_data_item(dataset[i], task, lo, hi, scaler) for i in te_idx],
+        batch_size=batch_size,
+        shuffle=False,
     )
     model = model.to(device)
-    criterion = nn.CrossEntropyLoss() if task == "classify" else nn.MSELoss()
-    if task not in {"classify", "regress"}:
-        raise ValueError("task must be 'classify' or 'regress'")
+    cls_criterion = nn.CrossEntropyLoss()
+    reg_criterion = nn.MSELoss()
+    if task not in {"classify", "regress", "dual"}:
+        raise ValueError("task must be one of {'classify', 'regress', 'dual'}")
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
     best_val = float("inf")
     best_state = None
@@ -110,11 +167,19 @@ def train_node_model(
             batch = batch.to(device)
             opt.zero_grad()
             out = model(batch.price, batch.text, batch.text_mask, batch.edge_index, batch.edge_attr)
-            loss = (
-                criterion(out, batch.y.view(-1))
-                if task == "classify"
-                else criterion(out, batch.y_reg)
-            )
+            logits, pred_return = model_logits_and_return(out)
+            target_return = scalar_regression_target(batch.y_reg)
+            if task == "classify":
+                loss = cls_criterion(logits, batch.y.view(-1))
+            elif task == "regress":
+                reg_out = pred_return if pred_return is not None else logits.view(-1)
+                loss = reg_criterion(reg_out, target_return)
+            else:
+                if pred_return is None:
+                    raise RuntimeError("dual task requires model to return pred_return")
+                loss = cls_criterion(
+                    logits, batch.y.view(-1)
+                ) + regression_loss_weight * reg_criterion(pred_return, target_return)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             opt.step()
@@ -130,11 +195,19 @@ def train_node_model(
                 out = model(
                     batch.price, batch.text, batch.text_mask, batch.edge_index, batch.edge_attr
                 )
-                loss = (
-                    criterion(out, batch.y.view(-1))
-                    if task == "classify"
-                    else criterion(out, batch.y_reg)
-                )
+                logits, pred_return = model_logits_and_return(out)
+                target_return = scalar_regression_target(batch.y_reg)
+                if task == "classify":
+                    loss = cls_criterion(logits, batch.y.view(-1))
+                elif task == "regress":
+                    reg_out = pred_return if pred_return is not None else logits.view(-1)
+                    loss = reg_criterion(reg_out, target_return)
+                else:
+                    if pred_return is None:
+                        raise RuntimeError("dual task requires model to return pred_return")
+                    loss = cls_criterion(
+                        logits, batch.y.view(-1)
+                    ) + regression_loss_weight * reg_criterion(pred_return, target_return)
                 va_loss += loss.item()
                 nb += 1
         va_loss /= max(1, nb)
@@ -157,7 +230,7 @@ def train_node_model(
                 )
             break
     return (
-        TrainResult(best_state_dict=best_state, history=history),
+        TrainResult(best_state_dict=best_state, history=history, scaler=scaler),
         (tr_idx, va_idx, te_idx),
         (lo, hi),
         te_loader,

@@ -1,10 +1,18 @@
 lookback: 60
-horizon: 15
+horizon: 30
+forecast_horizon_days: 30
+embargo_days: 30
 stride: 5
 corr_window: 60
 topk: 6
 use_abs_corr: true
 min_history: 220
+price_source: stooq
+market_proxy_ticker: SPY
+context_universe:
+  - SPY
+  - QQQ
+  - DIA
 dataset_version: v1
 feature_schema_version: v1
 label_mode: std

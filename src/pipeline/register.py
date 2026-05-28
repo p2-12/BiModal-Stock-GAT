@@ -20,7 +20,7 @@ def main():
 
     cfg = load_config(args.config_dir)
     dataset = load_dataset(args.dataset)
-    model = build_model(cfg, out_dim=3 if cfg.train.task == "classify" else 1)
+    model = build_model(cfg, out_dim=3, dataset=dataset)
     model.load_state_dict(torch.load(args.model_path, map_location="cpu"))
     model.eval()
 
@@ -29,7 +29,8 @@ def main():
         out = model(
             sample.price, sample.text, sample.text_mask, sample.edge_index, sample.edge_attr
         )
-    sig = infer_signature(sample.price.numpy(), out.numpy())
+    sig_out = out["logits"].numpy() if isinstance(out, dict) else out.numpy()
+    sig = infer_signature(sample.price.numpy(), sig_out)
 
     with mlflow.start_run(run_name="register-model") as run:
         mlflow.log_artifact(args.model_path, "weights")

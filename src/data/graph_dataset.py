@@ -18,6 +18,7 @@ class GraphArrays:
     future_ret: np.ndarray  # [T, S] or [T, S, H]
     dates: list[str]
     tickers: list[str]
+    label_dates: list[str] | None = None
 
 
 class GraphSnapshotDataset(Dataset):
@@ -77,6 +78,7 @@ class GraphSnapshotDataset(Dataset):
             y_reg=y_reg,
             y=y,
             date=self.arr.dates[idx],
+            label_date=self.arr.label_dates[idx] if self.arr.label_dates else None,
         )
         data.num_nodes = price.shape[0]
         return data
@@ -84,6 +86,7 @@ class GraphSnapshotDataset(Dataset):
 
 def load_graph_arrays(path: str) -> GraphArrays:
     npz = np.load(path, allow_pickle=True)
+    label_dates = list(npz["label_dates"].tolist()) if "label_dates" in npz.files else None
     return GraphArrays(
         price=npz["price"].astype(np.float32),
         text=npz["text"].astype(np.float32),
@@ -91,12 +94,12 @@ def load_graph_arrays(path: str) -> GraphArrays:
         future_ret=npz["future_ret"].astype(np.float32),
         dates=list(npz["dates"].tolist()),
         tickers=list(npz["tickers"].tolist()),
+        label_dates=label_dates,
     )
 
 
 def save_graph_arrays(path: str, arrays: GraphArrays) -> None:
-    np.savez_compressed(
-        path,
+    payload = dict(
         price=arrays.price.astype(np.float32),
         text=arrays.text.astype(np.float32),
         mask=arrays.text_mask.astype(bool),
@@ -104,3 +107,6 @@ def save_graph_arrays(path: str, arrays: GraphArrays) -> None:
         dates=np.array(arrays.dates, dtype=object),
         tickers=np.array(arrays.tickers, dtype=object),
     )
+    if arrays.label_dates is not None:
+        payload["label_dates"] = np.array(arrays.label_dates, dtype=object)
+    np.savez_compressed(path, **payload)

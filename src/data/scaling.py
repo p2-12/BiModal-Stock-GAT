@@ -1,0 +1,81 @@
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+import json
+
+import numpy as np
+import torch
+
+
+@dataclass(frozen=True)
+class PriceFeatureScaler:
+    feature_names: list[str]
+    mean: list[float]
+    scale: list[float]
+
+    @classmethod
+    def fit(cls, price: np.ndarray, feature_names: list[str]) -> "PriceFeatureScaler":
+        if price.ndim != 4:
+            raise ValueError("price must be [T,S,L,F]")
+        if price.shape[-1] != len(feature_names):
+            raise ValueError(
+                f"feature count mismatch: price has {price.shape[-1]}, "
+                f"feature_names has {len(feature_names)}"
+            )
+        flat = price.reshape(-1, price.shape[-1]).astype(np.float64)
+        mean = np.nanmean(flat, axis=0)
+        scale = np.nanstd(flat, axis=0)
+        scale = np.where(scale < 1e-12, 1.0, scale)
+        return cls(
+            feature_names=list(feature_names),
+            mean=mean.astype(float).tolist(),
+            scale=scale.astype(float).tolist(),
+        )
+
+    @classmethod
+    def fit_dataset(
+        cls, dataset: Any, indices: np.ndarray, feature_names: list[str]
+    ) -> "PriceFeatureScaler":
+        price = dataset.arr.price[np.asarray(indices, dtype=int)]
+        return cls.fit(price, feature_names)
+
+    def _arrays(self) -> tuple[np.ndarray, np.ndarray]:
+        return np.asarray(self.mean, dtype=np.float32), np.asarray(self.scale, dtype=np.float32)
+
+    def transform_np(self, price: np.ndarray) -> np.ndarray:
+        mean, scale = self._arrays()
+        if price.shape[-1] != len(mean):
+            raise ValueError(f"feature count mismatch: expected {len(mean)}, got {price.shape[-1]}")
+        return ((price - mean) / scale).astype(np.float32)
+
+    def transform_tensor(self, price: torch.Tensor) -> torch.Tensor:
+        mean = torch.tensor(self.mean, dtype=price.dtype, device=price.device)
+        scale = torch.tensor(self.scale, dtype=price.dtype, device=price.device)
+        if price.shape[-1] != mean.numel():
+            raise ValueError(
+                f"feature count mismatch: expected {mean.numel()}, got {price.shape[-1]}"
+            )
+        return (price - mean) / scale
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, payload: dict[str, Any]) -> "PriceFeatureScaler":
+        return cls(
+            feature_names=list(payload["feature_names"]),
+            mean=[float(v) for v in payload["mean"]],
+            scale=[float(v) for v in payload["scale"]],
+        )
+
+    def save(self, path: str | Path) -> None:
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(self.to_dict(), indent=2), encoding="utf-8")
+
+    @classmethod
+    def load(cls, path: str | Path) -> "PriceFeatureScaler":
+        return cls.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))

@@ -7,13 +7,22 @@ import matplotlib.pyplot as plt
 import mlflow
 import numpy as np
 import torch
+from torch_geometric.loader import DataLoader
 from sklearn.calibration import calibration_curve
 from sklearn.metrics import classification_report, mean_absolute_error, mean_squared_error
 
 from src.config import load_config
 from src.pipeline.common import build_model, load_dataset
 from src.services.logging import get_logger, new_trace_id
-from src.train.train_node import _collect_batch_outputs, make_time_splits, pick_device
+from src.train.train_node import (
+    _collect_batch_outputs,
+    make_time_splits,
+    pick_device,
+)
+from src.train.trainer import prepare_data_item
+from src.data.price_features import FEATURE_COLS
+from src.data.scaling import PriceFeatureScaler
+from src.train.labels import thresholds_from_train
 
 
 def main():
@@ -29,7 +38,9 @@ def main():
     run_trace_id = new_trace_id()
     dataset = load_dataset(args.dataset)
     out_dim = 3 if cfg.train.task == "classify" else 1
-    model = build_model(cfg, out_dim=out_dim)
+    if cfg.train.task == "dual":
+        out_dim = 3
+    model = build_model(cfg, out_dim=out_dim, dataset=dataset)
 
     if args.run_id:
         artifact = mlflow.artifacts.download_artifacts(run_id=args.run_id, artifact_path="model.pt")
@@ -41,9 +52,18 @@ def main():
     else:
         raise ValueError("Specify --run-id or --model-uri")
 
-    _, _, te_idx = make_time_splits(len(dataset))
-    te_loader = torch.utils.data.DataLoader(
-        [dataset[i] for i in te_idx], batch_size=cfg.train.batch_size
+    tr_idx, _va_idx, te_idx = make_time_splits(
+        len(dataset), dates=dataset.arr.dates, embargo_days=cfg.data.embargo_days
+    )
+    train_future = np.stack([dataset[i].y.detach().cpu().numpy() for i in tr_idx], axis=0)
+    thresholds = thresholds_from_train(
+        train_future, mode=cfg.data.label_mode, k=cfg.data.threshold_k
+    )
+    scaler = PriceFeatureScaler.fit_dataset(dataset, tr_idx, FEATURE_COLS)
+    te_loader = DataLoader(
+        [prepare_data_item(dataset[i], cfg.train.task, *thresholds, scaler) for i in te_idx],
+        batch_size=cfg.train.batch_size,
+        shuffle=False,
     )
     device = pick_device()
     y, y_reg, pred, probs = _collect_batch_outputs(
@@ -55,7 +75,7 @@ def main():
     )
 
     with mlflow.start_run(run_name="offline-eval"):
-        if cfg.train.task == "classify":
+        if cfg.train.task in {"classify", "dual"}:
             report = classification_report(y, pred, output_dict=True)
             flat = {
                 f"cls_{k}_{m}": v
@@ -85,7 +105,8 @@ def main():
             mlflow.log_metric("rmse", float(np.sqrt(mean_squared_error(y_reg, pred))))
             mlflow.log_metric("mae", float(mean_absolute_error(y_reg, pred)))
 
-        drift = float(abs(np.mean(pred) - np.mean(y_reg if y_reg is not None else y)))
+        drift_target = y if cfg.train.task in {"classify", "dual"} else y_reg
+        drift = float(abs(np.mean(pred) - np.mean(drift_target)))
         mlflow.log_metric("prediction_target_mean_drift", drift)
 
 

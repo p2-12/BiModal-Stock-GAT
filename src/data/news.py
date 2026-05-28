@@ -7,6 +7,7 @@ from typing import Iterable, Protocol, Tuple
 
 import numpy as np
 import pandas as pd
+import requests
 import torch
 from datasets import load_dataset
 from tqdm import tqdm
@@ -85,6 +86,91 @@ class PaidApiNewsProvider:
         return []
 
 
+class AlphaVantageNewsProvider:
+    name = "alpha_vantage_news_sentiment"
+
+    def __init__(self, api_key: str | None = None):
+        self.api_key = api_key
+
+    def fetch(
+        self, tickers: Iterable[str], start_utc: dt.datetime, end_utc: dt.datetime
+    ) -> list[NewsEvent]:
+        if not self.api_key:
+            return []
+        events: list[NewsEvent] = []
+        for ticker in tickers:
+            resp = requests.get(
+                "https://www.alphavantage.co/query",
+                params={
+                    "function": "NEWS_SENTIMENT",
+                    "tickers": ticker,
+                    "time_from": start_utc.strftime("%Y%m%dT%H%M"),
+                    "time_to": end_utc.strftime("%Y%m%dT%H%M"),
+                    "limit": 200,
+                    "apikey": self.api_key,
+                },
+                timeout=30,
+            )
+            resp.raise_for_status()
+            for item in resp.json().get("feed", []):
+                ts = pd.to_datetime(item.get("time_published"), format="%Y%m%dT%H%M%S", utc=True)
+                summary = item.get("summary") or item.get("title") or ""
+                ev = NewsEvent(
+                    ticker=ticker,
+                    timestamp_utc=ts.to_pydatetime(),
+                    headline=item.get("title") or "Untitled",
+                    content=summary,
+                    language="en",
+                    source=self.name,
+                    ingestion_time_utc=dt.datetime.now(dt.timezone.utc),
+                    confidence=0.85,
+                    quality_flag=QualityFlag.VERIFIED,
+                    article_id=item.get("url"),
+                )
+                events.append(validate_news_event(ev))
+        return events
+
+
+class GDELTNewsProvider:
+    name = "gdelt_doc"
+
+    def fetch(
+        self, tickers: Iterable[str], start_utc: dt.datetime, end_utc: dt.datetime
+    ) -> list[NewsEvent]:
+        events: list[NewsEvent] = []
+        for ticker in tickers:
+            query = f'"{ticker}" stock'
+            resp = requests.get(
+                "https://api.gdeltproject.org/api/v2/doc/doc",
+                params={
+                    "query": query,
+                    "mode": "artlist",
+                    "format": "json",
+                    "maxrecords": 75,
+                    "startdatetime": start_utc.strftime("%Y%m%d%H%M%S"),
+                    "enddatetime": end_utc.strftime("%Y%m%d%H%M%S"),
+                },
+                timeout=30,
+            )
+            resp.raise_for_status()
+            for item in resp.json().get("articles", []):
+                title = item.get("title") or "Untitled"
+                ev = NewsEvent(
+                    ticker=ticker,
+                    timestamp_utc=pd.to_datetime(item.get("seendate"), utc=True).to_pydatetime(),
+                    headline=title,
+                    content=item.get("sourcecountry") or title,
+                    language=item.get("language") or "en",
+                    source=self.name,
+                    ingestion_time_utc=dt.datetime.now(dt.timezone.utc),
+                    confidence=0.6,
+                    quality_flag=QualityFlag.ESTIMATED,
+                    article_id=item.get("url"),
+                )
+                events.append(validate_news_event(ev))
+        return events
+
+
 class NewsAggregator:
     def __init__(self, providers: list[NewsProvider], source_rank: dict[str, int] | None = None):
         self.providers = providers
@@ -112,7 +198,10 @@ class NewsAggregator:
             key = (
                 event.article_id
                 or sha1(
-                    f"{event.ticker}|{event.headline.strip().lower()}|{event.timestamp_utc.isoformat()}".encode()
+                    (
+                        f"{event.ticker}|{event.headline.strip().lower()}|"
+                        f"{event.timestamp_utc.isoformat()}"
+                    ).encode()
                 ).hexdigest()
             )
             existing = dedup.get(key)

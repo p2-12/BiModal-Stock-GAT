@@ -10,6 +10,8 @@ from __future__ import annotations
 import numpy as np
 import torch
 
+from .trainer import model_logits_and_return, scalar_regression_target
+
 
 def collect_batch_outputs(model, loader, device, task):
     ys = []
@@ -21,16 +23,18 @@ def collect_batch_outputs(model, loader, device, task):
         for batch in loader:
             batch = batch.to(device)
             out = model(batch.price, batch.text, batch.text_mask, batch.edge_index, batch.edge_attr)
+            logits, pred_return = model_logits_and_return(out)
             if hasattr(batch, "y"):
                 ys.append(batch.y.view(-1).detach().cpu().numpy())
             if hasattr(batch, "y_reg"):
-                yregs.append(batch.y_reg.detach().cpu().numpy())
-            if task == "classify":
-                p = torch.softmax(out, dim=-1)
+                yregs.append(scalar_regression_target(batch.y_reg).detach().cpu().numpy())
+            if task in {"classify", "dual"}:
+                p = torch.softmax(logits, dim=-1)
                 probs.append(p.detach().cpu().numpy())
-                preds.append(out.argmax(dim=-1).detach().cpu().numpy())
+                preds.append(logits.argmax(dim=-1).detach().cpu().numpy())
             else:
-                preds.append(out.detach().cpu().numpy())
+                reg_out = pred_return if pred_return is not None else logits.view(-1)
+                preds.append(reg_out.detach().cpu().numpy())
     return (
         np.concatenate(ys) if ys else None,
         np.concatenate(yregs) if yregs else None,

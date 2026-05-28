@@ -11,11 +11,16 @@ import yaml
 class DataConfig:
     lookback: int = 60
     horizon: int = 15
+    forecast_horizon_days: int = 30
+    embargo_days: int = 30
     stride: int = 5
     corr_window: int = 60
     topk: int = 6
     use_abs_corr: bool = True
     min_history: int = 220
+    price_source: str = "stooq"
+    market_proxy_ticker: str = "SPY"
+    context_universe: tuple[str, ...] = ("SPY", "QQQ", "DIA")
     dataset_version: str = "v1"
     feature_schema_version: str = "v1"
     label_mode: str = "std"
@@ -33,6 +38,7 @@ class ModelConfig:
     gat_layers: int = 2
     dropout: float = 0.2
     edge_attr_dim: int = 2
+    dual_head: bool = True
 
 
 @dataclass(frozen=True)
@@ -44,6 +50,7 @@ class TrainConfig:
     epochs: int = 30
     patience: int = 8
     task: str = "classify"
+    regression_loss_weight: float = 0.2
     experiment_name: str = "bimodal-stock-gat"
     mlflow_tracking_uri: str | None = None
     run_name: str | None = None
@@ -89,8 +96,8 @@ def validate_config(cfg: AppConfig) -> None:
 
     if cfg.data.label_mode not in {"std", "quantile"}:
         raise ValueError("data.label_mode must be one of {'std', 'quantile'}")
-    if cfg.train.task not in {"classify", "regress"}:
-        raise ValueError("train.task must be one of {'classify', 'regress'}")
+    if cfg.train.task not in {"classify", "regress", "dual"}:
+        raise ValueError("train.task must be one of {'classify', 'regress', 'dual'}")
 
     if cfg.model.fusion_dim != cfg.model.price_hidden:
         raise ValueError("Dimension mismatch: model.fusion_dim must equal model.price_hidden")
@@ -101,6 +108,8 @@ def validate_config(cfg: AppConfig) -> None:
     positive_ints = {
         "data.lookback": cfg.data.lookback,
         "data.horizon": cfg.data.horizon,
+        "data.forecast_horizon_days": cfg.data.forecast_horizon_days,
+        "data.embargo_days": cfg.data.embargo_days,
         "data.stride": cfg.data.stride,
         "model.gat_layers": cfg.model.gat_layers,
         "train.batch_size": cfg.train.batch_size,
