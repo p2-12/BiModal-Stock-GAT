@@ -5,8 +5,8 @@ import pytest
 
 from src.data.graph_dataset import GraphArrays
 from src.data.price_features import FEATURE_COLS
-from src.retraining.contracts import MetricStatus, MonitoringPolicy, RetrainState
-from src.retraining.monitor import (
+from src.marketreason.contracts.retraining import MetricStatus, MonitoringPolicy, RetrainState
+from src.marketreason.retraining.monitor import (
     MonitoringError,
     generate_monitoring_report,
     load_monitoring_report,
@@ -14,6 +14,18 @@ from src.retraining.monitor import (
 )
 
 DATASET_SHA = "a" * 64
+
+
+def test_legacy_contract_path_reexports_canonical_types():
+    from src.retraining.contracts import MonitoringPolicy as LegacyMonitoringPolicy
+
+    assert LegacyMonitoringPolicy is MonitoringPolicy
+
+
+def test_legacy_monitor_path_reexports_canonical_behavior():
+    from src.retraining.monitor import generate_monitoring_report as legacy_generate_report
+
+    assert legacy_generate_report is generate_monitoring_report
 
 
 def _arrays(*, shift_current: bool = False, corrupt_current: bool = False) -> GraphArrays:

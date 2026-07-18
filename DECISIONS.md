@@ -15,7 +15,8 @@ tradeoffs, but must not convert a proposal into a decision without explicit owne
 
 Owner selections recorded on 2026-07-17 are shown in bold and marked `accepted`. D-017 was
 intentionally left unresolved and remains `owner-input-needed`. D-022 supersedes the temporary
-project label in D-006.
+project label in D-006. D-023 asks the owner to select the package build backend; it does not block
+source migration or RT-2/RT-3 work.
 
 | ID | Decision | Recommendation | Alternatives | Status |
 | --- | --- | --- | --- | --- |
@@ -41,6 +42,7 @@ project label in D-006.
 | D-020 | Retraining trigger and promotion governance | **Automate monitoring/eligibility; require owner action for challenger launch and champion promotion** | Fully manual loop; automated retraining/promotion | accepted |
 | D-021 | Python runtime baseline | **Move the locked environment, CI, and containers to Python 3.12 with current mutually compatible package versions and preserve compatibility through the lock file and verification suite** | Retain Python 3.10; use Python 3.11 first | accepted |
 | D-022 | Durable project/package identity | **Use `MarketReason` as the project name and `marketreason` as the distribution/import package** | Market Evidence Lab; Market Expert Mesh; retain the temporary label | accepted |
+| D-023 | Python build backend | Use `uv_build` for the pure-Python `marketreason` distribution and revisit if native extensions or custom build hooks become necessary | Hatchling for flexible build hooks; Setuptools for the broadest legacy ecosystem | owner-input-needed |
 
 ## Accepted decisions
 
@@ -120,6 +122,27 @@ project label in D-006.
   legacy experiment/model registry baseline until a compatibility migration is implemented.
 - Revisit when: A public release requires formal trademark/legal clearance, or the product leaves
   market research and decision support for a materially different domain.
+
+## Owner input needed
+
+### D-023: Python package build backend
+
+- Status: owner-input-needed
+- Date proposed: 2026-07-17
+- Context: The first modules now live under `src/marketreason/`, but `[tool.uv] package = false`
+  intentionally prevents editable installation and the final top-level `marketreason` import. A
+  PEP 517 backend is required to build and install the distribution from the approved src layout.
+- Recommendation: Select `uv_build`. MarketReason is currently pure Python, the repository already
+  standardizes on uv, and uv's backend defaults to the exact `src/marketreason/` layout while
+  validating that only the intended module is packaged.
+- Alternatives: Select Hatchling if custom build hooks or a more flexible file layout are expected
+  soon. Select Setuptools if maximum compatibility with legacy packaging extensions is more
+  important than the narrower validated build.
+- Consequences: Approval enables build-backend configuration and canonical `marketreason.*` imports
+  for dependency-clean modules. A clean wheel remains gated until shipped modules no longer import
+  transitional `src.*` code. The decision does not add runtime dependencies or publish to PyPI.
+- Revisit when: The project adds compiled extension modules, custom build steps, or a workspace
+  layout the selected backend cannot express cleanly.
 
 ## Decision record template
 

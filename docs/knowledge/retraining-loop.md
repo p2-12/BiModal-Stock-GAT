@@ -12,6 +12,10 @@ edge turnover, carries alert persistence, and creates idempotent eligibility dec
 delayed-performance, segment, and operations metrics; challenger behavior; MLflow alias
 transactions; rollback; and trusted approval authentication remain pending.
 
+Package migration update, 2026-07-17: the canonical control-plane contracts and persisted monitor
+now live under `src/marketreason/`. Legacy `src.retraining` paths are identity-preserving shims, so
+existing callers remain compatible while capability-by-capability migration proceeds.
+
 ## Owner-approved scope
 
 - First-market scope: U.S. equities only.
@@ -44,8 +48,9 @@ pieces. It does **not** yet have a retraining control loop:
 8. There is no reference window, delayed-label join, alert persistence, cooldown, immutable drift
    decision, shadow evaluation, or rollback exercise.
 
-Relevant code: `src/pipeline/retrain.py`, `src/pipeline/train.py`, `src/pipeline/evaluate.py`,
-`tests/test_data_quality.py`, and `app/backend/service.py`.
+Relevant code: `src/marketreason/contracts/retraining.py`,
+`src/marketreason/retraining/monitor.py`, `src/pipeline/retrain.py`, `src/pipeline/train.py`,
+`src/pipeline/evaluate.py`, `tests/test_data_quality.py`, and `app/backend/service.py`.
 
 Source: [MLflow model registry workflow](https://mlflow.org/docs/latest/ml/model-registry/workflow).
 

@@ -7,6 +7,7 @@ This directory contains durable, source-linked context for the project. Keep ope
 
 - `repository-audit.md` — what exists now, strengths, gaps, and migration leverage points.
 - `research-notes.md` — MoE, tool use, attention, finance-agent, Pydantic, and runtime findings.
+- `python-packaging.md` — src-layout migration, build-backend tradeoffs, and the D-023 recommendation.
 - `professional-data-stack.md` — current data audit, package architecture, source tiers, and provider
   bakeoff criteria.
 - `retraining-loop.md` — U.S. EOD monitoring, drift, challenger validation, promotion, and rollback

@@ -1,0 +1,398 @@
+from __future__ import annotations
+
+import hashlib
+import os
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Literal
+
+import numpy as np
+
+from src.data.graph_dataset import GraphArrays
+from src.data.graph_utils import corr_graph_topk
+from src.data.price_features import FEATURE_COLS
+from src.marketreason.contracts.retraining import (
+    AlertSeverity,
+    DriftAlert,
+    EligibilityRule,
+    MetricDirection,
+    MetricLayer,
+    MetricStatus,
+    MonitoringPolicy,
+    MonitoringReport,
+    MonitorMetric,
+    RetrainDecision,
+    RetrainState,
+    TimeWindow,
+)
+
+
+class MonitoringError(RuntimeError):
+    """Raised when a monitoring report cannot be generated or persisted safely."""
+
+
+def sha256_file(path: str | Path) -> str:
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _aware_date(value: str) -> datetime:
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _ks_statistic(reference: np.ndarray, current: np.ndarray) -> float:
+    reference = np.asarray(reference, dtype=float)
+    current = np.asarray(current, dtype=float)
+    reference = np.sort(reference[np.isfinite(reference)])
+    current = np.sort(current[np.isfinite(current)])
+    if reference.size == 0 or current.size == 0:
+        return 1.0
+    values = np.concatenate((reference, current))
+    ref_cdf = np.searchsorted(reference, values, side="right") / reference.size
+    cur_cdf = np.searchsorted(current, values, side="right") / current.size
+    return float(np.max(np.abs(ref_cdf - cur_cdf)))
+
+
+def _status(
+    value: float,
+    warning: float,
+    failure: float,
+    direction: MetricDirection,
+) -> MetricStatus:
+    if direction is MetricDirection.HIGHER_IS_WORSE:
+        if value >= failure:
+            return MetricStatus.FAIL
+        if value >= warning:
+            return MetricStatus.WARNING
+    else:
+        if value <= failure:
+            return MetricStatus.FAIL
+        if value <= warning:
+            return MetricStatus.WARNING
+    return MetricStatus.PASS
+
+
+def _edge_set(
+    arrays: GraphArrays, indices: range, topk: int, corr_window: int
+) -> set[tuple[int, int]]:
+    edges: set[tuple[int, int]] = set()
+    for index in indices:
+        price = arrays.price[index]
+        window = min(corr_window, price.shape[1])
+        edge_index, _ = corr_graph_topk(price[:, -window:, 0], topk=topk, use_abs=True)
+        for source, target in edge_index.T.tolist():
+            edges.add((int(source), int(target)))
+    return edges
+
+
+def _graph_turnover(reference: set[tuple[int, int]], current: set[tuple[int, int]]) -> float:
+    union = reference | current
+    if not union:
+        return 0.0
+    return float(1.0 - len(reference & current) / len(union))
+
+
+def _window(dates: list[str], indices: range, ticker_count: int) -> TimeWindow:
+    return TimeWindow(
+        start_at_utc=_aware_date(dates[indices.start]),
+        end_at_utc=_aware_date(dates[indices.stop - 1]),
+        sample_count=len(indices) * ticker_count,
+    )
+
+
+def _metric_id(report_seed: str, name: str) -> str:
+    return hashlib.sha256(f"{report_seed}:{name}".encode()).hexdigest()[:24]
+
+
+def _previous_alerts(report: MonitoringReport | None) -> dict[str, DriftAlert]:
+    if report is None:
+        return {}
+    return {alert.metric_name: alert for alert in report.alerts}
+
+
+def generate_monitoring_report(
+    arrays: GraphArrays,
+    *,
+    dataset_path: str | Path,
+    dataset_sha256: str,
+    dataset_version: str,
+    policy: MonitoringPolicy | None = None,
+    previous_report: MonitoringReport | None = None,
+    topk: int = 6,
+    corr_window: int = 60,
+) -> MonitoringReport:
+    policy = policy or MonitoringPolicy()
+    required_snapshots = policy.reference_size + policy.current_size
+    if len(arrays.dates) < required_snapshots:
+        raise MonitoringError(
+            f"monitoring requires {required_snapshots} snapshots, found {len(arrays.dates)}"
+        )
+    if arrays.price.shape[-1] != len(FEATURE_COLS):
+        raise MonitoringError(
+            f"feature dimension {arrays.price.shape[-1]} does not match {len(FEATURE_COLS)} names"
+        )
+
+    current_stop = len(arrays.dates)
+    current_start = current_stop - policy.current_size
+    reference_start = current_start - policy.reference_size
+    reference_indices = range(reference_start, current_start)
+    current_indices = range(current_start, current_stop)
+    reference_window = _window(arrays.dates, reference_indices, len(arrays.tickers))
+    current_window = _window(arrays.dates, current_indices, len(arrays.tickers))
+    computed_at = current_window.end_at_utc
+    report_seed = ":".join(
+        [
+            dataset_sha256,
+            dataset_version,
+            policy.policy_version,
+            current_window.end_at_utc.isoformat(),
+        ]
+    )
+    report_id = hashlib.sha256(report_seed.encode()).hexdigest()[:24]
+
+    reference_latest = arrays.price[reference_indices.start : reference_indices.stop, :, -1, :]
+    current_latest = arrays.price[current_indices.start : current_indices.stop, :, -1, :]
+    metrics: list[MonitorMetric] = []
+
+    finite_ratio = float(np.isfinite(current_latest).mean())
+    metrics.append(
+        MonitorMetric(
+            metric_id=_metric_id(report_seed, "data.finite_ratio"),
+            name="data.finite_ratio",
+            layer=MetricLayer.DATA_HEALTH,
+            entity_scope="all_features",
+            reference_window=reference_window,
+            current_window=current_window,
+            value=finite_ratio,
+            warning_threshold=policy.finite_ratio_warning,
+            failure_threshold=policy.finite_ratio_failure,
+            direction=MetricDirection.LOWER_IS_WORSE,
+            status=_status(
+                finite_ratio,
+                policy.finite_ratio_warning,
+                policy.finite_ratio_failure,
+                MetricDirection.LOWER_IS_WORSE,
+            ),
+            reasons=["finite values across current snapshot/node/feature observations"],
+            dataset_version=dataset_version,
+            computed_at_utc=computed_at,
+        )
+    )
+
+    for feature_index, feature_name in enumerate(FEATURE_COLS):
+        value = _ks_statistic(
+            reference_latest[..., feature_index], current_latest[..., feature_index]
+        )
+        metric_name = f"feature.ks.{feature_name}"
+        metrics.append(
+            MonitorMetric(
+                metric_id=_metric_id(report_seed, metric_name),
+                name=metric_name,
+                layer=MetricLayer.FEATURE_DRIFT,
+                entity_scope=feature_name,
+                reference_window=reference_window,
+                current_window=current_window,
+                value=value,
+                warning_threshold=policy.feature_ks_warning,
+                failure_threshold=policy.feature_ks_failure,
+                direction=MetricDirection.HIGHER_IS_WORSE,
+                status=_status(
+                    value,
+                    policy.feature_ks_warning,
+                    policy.feature_ks_failure,
+                    MetricDirection.HIGHER_IS_WORSE,
+                ),
+                reasons=["two-sample empirical Kolmogorov-Smirnov distance"],
+                dataset_version=dataset_version,
+                computed_at_utc=computed_at,
+            )
+        )
+
+    reference_edges = _edge_set(arrays, reference_indices, topk, corr_window)
+    current_edges = _edge_set(arrays, current_indices, topk, corr_window)
+    graph_turnover = _graph_turnover(reference_edges, current_edges)
+    metrics.append(
+        MonitorMetric(
+            metric_id=_metric_id(report_seed, "graph.edge_turnover"),
+            name="graph.edge_turnover",
+            layer=MetricLayer.GRAPH_DRIFT,
+            entity_scope="union_of_window_edges",
+            reference_window=reference_window,
+            current_window=current_window,
+            value=graph_turnover,
+            warning_threshold=policy.graph_turnover_warning,
+            failure_threshold=policy.graph_turnover_failure,
+            direction=MetricDirection.HIGHER_IS_WORSE,
+            status=_status(
+                graph_turnover,
+                policy.graph_turnover_warning,
+                policy.graph_turnover_failure,
+                MetricDirection.HIGHER_IS_WORSE,
+            ),
+            reasons=["one minus Jaccard similarity of reference/current edge sets"],
+            dataset_version=dataset_version,
+            computed_at_utc=computed_at,
+        )
+    )
+
+    prior_alerts = _previous_alerts(previous_report)
+    alerts: list[DriftAlert] = []
+    for metric in metrics:
+        if metric.status not in {MetricStatus.WARNING, MetricStatus.FAIL}:
+            continue
+        previous = prior_alerts.get(metric.name)
+        persistence = (previous.persistence_count + 1) if previous is not None else 1
+        alerts.append(
+            DriftAlert(
+                alert_id=hashlib.sha256(f"{metric.metric_id}:{persistence}".encode()).hexdigest()[
+                    :24
+                ],
+                metric_id=metric.metric_id,
+                metric_name=metric.name,
+                status=metric.status,
+                severity=(
+                    AlertSeverity.CRITICAL
+                    if metric.status is MetricStatus.FAIL
+                    else AlertSeverity.WARNING
+                ),
+                persistence_count=persistence,
+                first_observed_at_utc=(
+                    previous.first_observed_at_utc if previous is not None else computed_at
+                ),
+                last_observed_at_utc=computed_at,
+                message=f"{metric.name} is {metric.status.value} under {policy.policy_version}",
+            )
+        )
+
+    data_integrity_ok = metrics[0].status is not MetricStatus.FAIL
+    enough_current = current_window.sample_count >= policy.minimum_current_observations
+    persistent_failed_features = [
+        alert
+        for alert in alerts
+        if alert.metric_name.startswith("feature.ks.")
+        and alert.status is MetricStatus.FAIL
+        and alert.persistence_count >= policy.required_persistence
+    ]
+    persistent_drift = len(persistent_failed_features) >= policy.minimum_failed_features
+
+    action: Literal["continue_monitoring", "review_challenger_launch", "repair_or_backfill_data"]
+    if not data_integrity_ok:
+        new_state = RetrainState.QUARANTINED
+        eligible = False
+        action = "repair_or_backfill_data"
+        reason = "current data failed integrity checks; retraining is prohibited"
+    elif enough_current and persistent_drift:
+        new_state = RetrainState.ELIGIBLE
+        eligible = True
+        action = "review_challenger_launch"
+        reason = "persistent feature drift meets review eligibility; owner launch is required"
+    elif alerts:
+        new_state = RetrainState.OBSERVE
+        eligible = False
+        action = "continue_monitoring"
+        reason = "drift evidence has not met persistence and sample requirements"
+    else:
+        new_state = RetrainState.HEALTHY
+        eligible = False
+        action = "continue_monitoring"
+        reason = "all measured bootstrap monitor checks pass"
+
+    prior_state = previous_report.decision.new_state if previous_report else RetrainState.HEALTHY
+    decision_key = hashlib.sha256(f"eligibility:{report_seed}".encode()).hexdigest()
+    decision = RetrainDecision(
+        decision_id=f"RETRAIN-{decision_key[:16]}",
+        idempotency_key=decision_key,
+        prior_state=prior_state,
+        new_state=new_state,
+        eligible=eligible,
+        owner_action_required=eligible,
+        allowed_next_action=action,
+        actor="system",
+        created_at_utc=computed_at,
+        rules=[
+            EligibilityRule(
+                rule_id="data_integrity",
+                passed=data_integrity_ok,
+                reason="finite-ratio failure quarantines the batch",
+            ),
+            EligibilityRule(
+                rule_id="minimum_current_observations",
+                passed=enough_current,
+                reason=(
+                    f"current observations={current_window.sample_count}, "
+                    f"minimum={policy.minimum_current_observations}"
+                ),
+            ),
+            EligibilityRule(
+                rule_id="persistent_feature_drift",
+                passed=persistent_drift,
+                reason=(
+                    f"persistent failed features={len(persistent_failed_features)}, "
+                    f"minimum={policy.minimum_failed_features}, "
+                    f"required persistence={policy.required_persistence}"
+                ),
+            ),
+        ],
+        metric_ids=[metric.metric_id for metric in metrics],
+        reason=reason,
+    )
+    return MonitoringReport(
+        report_id=report_id,
+        generated_at_utc=computed_at,
+        dataset_path=str(Path(dataset_path).resolve()),
+        dataset_sha256=dataset_sha256,
+        dataset_version=dataset_version,
+        policy=policy,
+        reference_window=reference_window,
+        current_window=current_window,
+        metrics=metrics,
+        alerts=alerts,
+        decision=decision,
+    )
+
+
+def load_monitoring_report(path: str | Path) -> MonitoringReport:
+    try:
+        return MonitoringReport.model_validate_json(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise MonitoringError(f"cannot load monitoring report {path}: {exc}") from exc
+
+
+def _atomic_write(path: Path, payload: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp_name: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", dir=path.parent, prefix=f".{path.name}.", delete=False
+        ) as stream:
+            temp_name = stream.name
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp_name, path)
+    except OSError as exc:
+        if temp_name is not None:
+            Path(temp_name).unlink(missing_ok=True)
+        raise MonitoringError(f"cannot persist monitoring report {path}: {exc}") from exc
+
+
+def persist_monitoring_report(
+    report: MonitoringReport, latest_path: str | Path
+) -> MonitoringReport:
+    latest_path = Path(latest_path)
+    history_path = latest_path.parent / "history" / f"{report.report_id}.json"
+    if history_path.exists():
+        existing = load_monitoring_report(history_path)
+        _atomic_write(latest_path, existing.model_dump_json(indent=2) + "\n")
+        return existing
+    payload = report.model_dump_json(indent=2) + "\n"
+    _atomic_write(history_path, payload)
+    _atomic_write(latest_path, payload)
+    return report

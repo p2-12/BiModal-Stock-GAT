@@ -16,12 +16,13 @@ preserving module migration may now begin.
 ## Current checkpoint
 
 **Phase RT / RT-2 and RT-3 foundation — in progress.** RT-0 is reproducible in one Python 3.12
-uv-locked environment: 27 tests, Black, Ruff, and mypy pass. RT-1 contracts are implemented for
+uv-locked environment: 29 tests, Black, Ruff, and mypy pass. RT-1 contracts are implemented for
 monitor metrics, alerts, eligibility decisions, gates, promotion reports, and aliases. A persisted
 network-free monitor now measures data integrity, KS feature drift, and graph turnover; repeated
 breaches may create owner-review eligibility but cannot launch training. The first canonical data
 slice writes immutable bronze payloads and Pydantic/Pandera/Arrow silver EOD bars queryable in
-DuckDB. D-017 remains open and gates news retention/display/training, not this price-only work.
+DuckDB. The first capability now lives under `src/marketreason/` with tested legacy shims. D-017
+remains open and gates news retention/display/training, not this price-only work.
 
 ## Phase 0 — Preserve, understand, and agree
 
@@ -74,6 +75,11 @@ Work items:
   `RunTrace` contracts.
 - [x] Add a PEP 621 core plus uv `model`, `web`, `agents`, `performance`, and `dev` groups; platform-
   specific acceleration groups wait for measured runtime requirements.
+- [x] Move retraining contracts and monitoring behavior under `src/marketreason/`; retain tested,
+  identity-preserving `src.retraining` compatibility imports.
+- [ ] Enable editable installation and canonical `marketreason.*` imports after the owner selects
+  D-023; require all shipped modules to shed transitional `src.*` dependencies before a clean-wheel
+  gate can pass.
 - [ ] Move code by capability with compatibility shims; do not perform a single untestable big-bang
   rewrite.
 

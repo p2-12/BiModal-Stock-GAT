@@ -5,8 +5,8 @@ import json
 from pathlib import Path
 
 from src.data.graph_dataset import load_graph_arrays
-from src.retraining.contracts import MonitoringPolicy
-from src.retraining.monitor import (
+from src.marketreason.contracts.retraining import MonitoringPolicy
+from src.marketreason.retraining.monitor import (
     generate_monitoring_report,
     load_monitoring_report,
     persist_monitoring_report,

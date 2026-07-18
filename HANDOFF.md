@@ -3,6 +3,7 @@
 Updated: 2026-07-17
 Current phase: Phase RT / RT-2 and RT-3 foundation
 Checkpoint branch: `codex/reframe-foundation-checkpoint`, based on `bc4a947` from `main`
+Latest commit: `db4c184` (`Adopt MarketReason project identity`)
 
 ## Mission and accepted boundary
 
@@ -28,6 +29,8 @@ under D-020.
   production-oriented tier. SEC and FRED remain primary sources.
 - D-017 is the sole unresolved decision. Keep news rights as `unknown`; do not assume permission to
   retain full text, display, redistribute, or train on it.
+- D-023 now needs the owner to choose the Python build backend. `uv_build` is recommended; the
+  decision gates packaging/top-level imports but not RT-2, RT-3, or further source preparation.
 
 ## Completed in the latest work period
 
@@ -47,6 +50,20 @@ under D-020.
   run locally.
 - MLflow 3.14 rejects its legacy filesystem tracking backend; local defaults and the training test
   now use SQLite (`sqlite:///mlflow.db`).
+
+### Phase 1 first package slice
+
+- `src/marketreason/contracts/retraining.py` is now the canonical implementation for the Pydantic
+  monitoring, decision, gate, promotion, and alias contracts.
+- `src/marketreason/retraining/monitor.py` is now the canonical persisted-monitor implementation.
+  The existing CLI and FastAPI service consume the new path.
+- `src/retraining/contracts.py` and `src/retraining/monitor.py` are small compatibility modules that
+  re-export the exact canonical class/function objects. Import-identity tests guard the shim.
+- The distribution remains non-installable under `[tool.uv] package = false`; code therefore uses
+  `src.marketreason.*` until D-023 selects a build backend and enables `marketreason.*` imports.
+- The migrated monitor still depends on legacy `src.data` graph primitives. Do not claim the
+  MarketReason wheel is standalone until those dependencies migrate or a clean-install test proves
+  the chosen package boundary.
 
 ### RT-0 and publication safety
 
@@ -86,13 +103,13 @@ under D-020.
 All commands ran from the repository root in the uv environment:
 
 ```text
-.venv/bin/pytest -q                         27 passed, 3 warnings
-.venv/bin/black --check src app tests       61 files unchanged
+.venv/bin/pytest -q                         29 passed, 3 warnings
+.venv/bin/black --check src app tests       66 files unchanged
 .venv/bin/ruff check src app tests          passed
-.venv/bin/mypy src app                      53 source files, no issues
+.venv/bin/mypy src app                      58 source files, no issues
 UV_CACHE_DIR=.uv-cache uv lock --check      229 packages resolved, lock current
 python3 .agents/skills/maintain-project-context/scripts/check_context.py --root .
-                                               accepted=20, owner-input-needed=1, superseded=1
+                                               accepted=20, owner-input-needed=2, superseded=1
 ```
 
 The remaining warnings are two upstream PyTorch `torch.jit.script` deprecations and one NumPy
@@ -105,21 +122,23 @@ Docker CLI is not installed in this workspace.
 
 ## Exact next implementation sequence
 
-1. Continue RT-2: replace causal `bfill` paths, adopt XNYS sessions for EOD completeness and label
+1. Ask the owner to select D-023. If approved, enable the build backend, editable installation,
+   wheel/sdist checks, and canonical `marketreason.*` imports; do not let this pause RT-2/RT-3.
+2. Continue RT-2: replace causal `bfill` paths, adopt XNYS sessions for EOD completeness and label
    maturity, add explicit missingness, and materialize a gold snapshot from the silver bar contract.
-2. Add dated provider-identifier/security-master mapping tables and corporate-action policy tests.
-3. Build the network-free free-source bakeoff harness and score preserved samples; do not add paid
+3. Add dated provider-identifier/security-master mapping tables and corporate-action policy tests.
+4. Build the network-free free-source bakeoff harness and score preserved samples; do not add paid
    credentials or news training while D-017 is open.
-4. Continue RT-3 with persisted champion predictions, calibration/coverage distributions, delayed
+5. Continue RT-3 with persisted champion predictions, calibration/coverage distributions, delayed
    30-calendar-day label joins, segment metrics, and operational health. Calibrate thresholds from
    historical stable windows before scheduling the monitor.
-5. Compose RT-4 build -> train -> evaluate -> report for an isolated challenger. Owner action must
+6. Compose RT-4 build -> train -> evaluate -> report for an isolated challenger. Owner action must
    remain the launch boundary.
-6. Replace the prototype `retrain.py` stage logic with MLflow `champion`/`challenger`/`rollback`
+7. Replace the prototype `retrain.py` stage logic with MLflow `champion`/`challenger`/`rollback`
    aliases, data-driven gates, smoke tests, and rollback before any production claim.
-7. Begin the Phase 1 migration under `src/marketreason/` in small compatibility-preserving slices;
-   keep the current `src.*` entrypoints working until import/contract tests prove each move.
-8. Ask for D-017 only when paid/news storage, display, redistribution, or training would enter scope.
+8. Continue Phase 1 under `src/marketreason/` in small compatibility-preserving slices; keep the
+   current `src.*` entrypoints working until import/contract tests prove each move.
+9. Ask for D-017 only when paid/news storage, display, redistribution, or training would enter scope.
 
 ## Risks and non-completions
 
@@ -130,6 +149,10 @@ Docker CLI is not installed in this workspace.
   `src/domain`, and `src/interfaces` stubs, provider/data changes, and other untracked work unless
   provenance is established. Do not use reset/checkout as cleanup.
 - `requirements.txt` is now a labeled legacy list; `pyproject.toml` plus `uv.lock` are authoritative.
+- `marketreason` is not yet an installed top-level import. D-023 must select a build backend before
+  removing `[tool.uv] package = false`; current canonical code is reached as `src.marketreason`.
+- `src.marketreason.retraining.monitor` still imports `src.data` graph primitives, so the first
+  clean-wheel gate must wait for that dependency edge to be removed or migrated.
 - Existing graph artifacts remain NPZ/PyTorch caches, not canonical data. The new bronze/silver slice
   is not yet wired into feature generation or training.
 - Current monitor eligibility covers data, feature, and graph evidence only. It lacks stored
@@ -150,6 +173,7 @@ Docker CLI is not installed in this workspace.
 - Architecture direction: `docs/proposed-architecture.md`
 - Repository findings: `docs/knowledge/repository-audit.md`
 - Model/tool research: `docs/knowledge/research-notes.md`
+- Python packaging research: `docs/knowledge/python-packaging.md`
 - Data stack and provider bakeoff: `docs/knowledge/professional-data-stack.md`
 - Retraining design: `docs/knowledge/retraining-loop.md`
 - Operations: `docs/runbooks/retrain.md`

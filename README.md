@@ -42,6 +42,11 @@ The core includes Pydantic/Pandera, Arrow/Parquet, DuckDB, HTTPX/Tenacity, and e
 Optional groups isolate model, web, agent/telemetry, performance-benchmark, and developer packages.
 `requirements.txt` remains only as a legacy compatibility list.
 
+The first package-migration slice places retraining contracts and monitoring behavior under
+`src/marketreason/`. Existing `src.retraining` imports are tested compatibility shims. The final
+top-level `marketreason` import and wheel/editable installation wait for the owner to select the
+build backend in D-023.
+
 ## Current GAT baseline: training/evaluation pipeline
 
 This project now includes dedicated pipeline entrypoints in `src/pipeline/` and structured configs in `configs/`:
