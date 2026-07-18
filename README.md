@@ -1,14 +1,15 @@
-# BiModal MoE Research Workbench (reframing in progress)
+# MarketReason
 
-This repository contains a correlation-weighted GAT for 30-calendar-day U.S. EOD stock research,
-plus FastAPI and Streamlit applications. Its approved reframe into a typed, tool-using LLM/SLM
-mixture-of-experts research workbench is now under construction. The current GAT remains the first
-quantitative expert and evaluation baseline.
+MarketReason is an evidence-routed market intelligence research workbench. This repository currently
+contains a correlation-weighted GAT for 30-calendar-day U.S. EOD stock research plus FastAPI and
+Streamlit applications. Its approved reframe into a typed, tool-using LLM/SLM mixture-of-experts
+system is under construction. The current GAT remains the first quantitative expert and evaluation
+baseline.
 
-The staged system-MoE then adapter-MoE direction, Pydantic AI, Streamlit-first UI, PRTGA research
-hypothesis, uv environment, professional data foundation, and U.S. EOD retraining priority are
-approved in the decision register. PRTGA is not an established novelty claim. D-017 remains open for
-news rights/provider tier.
+The MarketReason identity, staged system-MoE then adapter-MoE direction, Pydantic AI,
+Streamlit-first UI, PRTGA research hypothesis, uv environment, professional data foundation, and
+U.S. EOD retraining priority are approved in the decision register. PRTGA is not an established
+novelty claim. D-017 remains open for news rights/provider tier.
 
 Start here:
 

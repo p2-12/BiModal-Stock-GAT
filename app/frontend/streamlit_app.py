@@ -9,8 +9,8 @@ import streamlit as st
 
 API_URL = os.getenv("API_URL", "http://127.0.0.1:8000")
 
-st.set_page_config(page_title="BiModal-Stock-GAT Monitor", layout="wide")
-st.title("BiModal-Stock-GAT Dashboard")
+st.set_page_config(page_title="MarketReason", layout="wide")
+st.title("MarketReason Research Workbench")
 
 
 def _request(method: str, path: str, **kwargs):

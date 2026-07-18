@@ -4,12 +4,14 @@ Last updated: 2026-07-17
 
 ## Objective
 
-Reframe the current bimodal stock GAT into a reproducible, tool-using mixture-of-experts research
-system with typed contracts, an observable routing/attention design, leakage-safe evaluation, and a
-web application for exploring data, expert decisions, tool traces, graph relations, and model results.
+Build MarketReason by reframing the current bimodal stock GAT into a reproducible, tool-using
+mixture-of-experts research system with typed contracts, an observable routing/attention design,
+leakage-safe evaluation, and a web application for exploring data, expert decisions, tool traces,
+graph relations, and model results.
 
 Approvals live in `DECISIONS.md`. The workspace foundation and first retraining/data control-plane
-slices are now implemented; the durable package-name decision still precedes the module migration.
+slices are now implemented. D-022 establishes `MarketReason`/`marketreason`, so the compatibility-
+preserving module migration may now begin.
 
 ## Current checkpoint
 
@@ -34,16 +36,17 @@ DuckDB. D-017 remains open and gates news retention/display/training, not this p
 - [x] Initialize and validate `.agents/skills/maintain-project-context` under D-010.
 - [x] Bootstrap the Python 3.12 uv lock and record baseline test/lint/type-check results.
 - [x] Create an owner-approved recoverable checkpoint branch before cleanup or moves.
+- [x] Adopt MarketReason/`marketreason` as the durable project and package identity (D-022).
 
 Exit criteria: owner approves the first build slice, environment and runtime assumptions are known,
 the old baseline is recoverable, and current tests have an evidence-backed status.
 
 ## Phase 1 — Fresh package skeleton and contracts
 
-Approved target direction (module migration waits for the durable name deferred by D-006):
+Approved target direction:
 
 ```text
-src/bimodal_moe/
+src/marketreason/
   contracts/        # Pydantic settings, domain records, tool/expert/trace schemas
   data/             # point-in-time ingestion, normalization, feature and corpus builders
   tools/            # typed market, filings, news, retrieval, calculator, and backtest tools

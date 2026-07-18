@@ -6,11 +6,11 @@ Checkpoint branch: `codex/reframe-foundation-checkpoint`, based on `bc4a947` fro
 
 ## Mission and accepted boundary
 
-Build a research/portfolio decision-support workbench—not a trading system—from the existing GAT,
-then add an observable tool-using system MoE and later a LoRA-adapter MoE. Preserve Streamlit for the
-first vertical slice, use Pydantic AI behind provider-neutral model ports, retain MLflow plus
-OpenTelemetry-compatible traces, and treat PRTGA as an ablation-gated research hypothesis rather
-than an established novelty claim.
+Build MarketReason, a research/portfolio decision-support workbench—not a trading system—from the
+existing GAT, then add an observable tool-using system MoE and later a LoRA-adapter MoE. Preserve
+Streamlit for the first vertical slice, use Pydantic AI behind provider-neutral model ports, retain
+MLflow plus OpenTelemetry-compatible traces, and treat PRTGA as an ablation-gated research
+hypothesis rather than an established novelty claim.
 
 The first market/model operations slice is U.S. equities, EOD only. Monitoring and retraining
 eligibility may be automated. Challenger launch and every champion promotion require owner action
@@ -18,10 +18,12 @@ under D-020.
 
 ## Decisions now authoritative
 
-- D-001 through D-016 and D-018 through D-021 are accepted in `DECISIONS.md`.
+- D-001 through D-005, D-007 through D-016, and D-018 through D-022 are accepted in
+  `DECISIONS.md`; D-006 is superseded by D-022.
 - D-005 intentionally defers model size until hardware, latency, privacy, and spend are known.
-- D-006 permits `bimodal_moe` only as a temporary planning label; choose the durable package name
-  before moving modules into a new top-level package.
+- D-022 names the project MarketReason and the distribution/import package `marketreason`. New
+  modules migrate under `src/marketreason/`; legacy `bimodal-stock-gat` identifiers remain only as
+  compatibility names for the existing baseline until deliberately migrated.
 - D-012 is a free-first U.S. EOD bakeoff, then Tiingo, with Massive/Intrinio reserved for a later
   production-oriented tier. SEC and FRED remain primary sources.
 - D-017 is the sole unresolved decision. Keep news rights as `unknown`; do not assume permission to
@@ -31,8 +33,10 @@ under D-020.
 
 ### Workspace and environment
 
+- Replaced the temporary planning label with the owner-authorized MarketReason identity and updated
+  project-facing metadata and the uv root-package lock entry. No source modules have moved yet.
 - Created and officially validated `.agents/skills/maintain-project-context`. Its read-only checker
-  reports 17 accepted summary decisions and one unresolved decision.
+  reports 20 accepted summary decisions, one unresolved decision, and one superseded decision.
 - Audited the complete pre-existing dirty worktree, staged all 71 visible source/doc/config/test
   paths, and created this owner-approved recoverable checkpoint on a dedicated branch. Generated
   artifacts, environments, and caches remain ignored.
@@ -88,7 +92,7 @@ All commands ran from the repository root in the uv environment:
 .venv/bin/mypy src app                      53 source files, no issues
 UV_CACHE_DIR=.uv-cache uv lock --check      229 packages resolved, lock current
 python3 .agents/skills/maintain-project-context/scripts/check_context.py --root .
-                                               durable context complete
+                                               accepted=20, owner-input-needed=1, superseded=1
 ```
 
 The remaining warnings are two upstream PyTorch `torch.jit.script` deprecations and one NumPy
@@ -113,8 +117,9 @@ Docker CLI is not installed in this workspace.
    remain the launch boundary.
 6. Replace the prototype `retrain.py` stage logic with MLflow `champion`/`challenger`/`rollback`
    aliases, data-driven gates, smoke tests, and rollback before any production claim.
-7. Ask the owner for the durable project/package name before the Phase 1 module migration. Ask for
-   D-017 only when paid/news storage, display, redistribution, or training would enter scope.
+7. Begin the Phase 1 migration under `src/marketreason/` in small compatibility-preserving slices;
+   keep the current `src.*` entrypoints working until import/contract tests prove each move.
+8. Ask for D-017 only when paid/news storage, display, redistribution, or training would enter scope.
 
 ## Risks and non-completions
 

@@ -1,4 +1,4 @@
-# Proposed MoE Research Architecture
+# MarketReason Proposed Architecture
 
 Status: staged system-MoE/adapter-MoE direction accepted; detailed contracts and experiments remain
 subject to the gates in `DECISIONS.md` and `WORKPLAN.md`.

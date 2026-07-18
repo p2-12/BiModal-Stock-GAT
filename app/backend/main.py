@@ -29,7 +29,7 @@ settings = AppSettings(
     model_required=_env_bool("MODEL_REQUIRED", True),
 )
 svc = AppService(settings)
-app = FastAPI(title="BiModal Stock GAT App API")
+app = FastAPI(title="MarketReason API")
 
 
 @app.get("/health")

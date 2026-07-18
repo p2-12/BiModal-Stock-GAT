@@ -14,7 +14,8 @@ tradeoffs, but must not convert a proposal into a decision without explicit owne
 ## Decision summary
 
 Owner selections recorded on 2026-07-17 are shown in bold and marked `accepted`. D-017 was
-intentionally left unresolved and remains `owner-input-needed`.
+intentionally left unresolved and remains `owner-input-needed`. D-022 supersedes the temporary
+project label in D-006.
 
 | ID | Decision | Recommendation | Alternatives | Status |
 | --- | --- | --- | --- | --- |
@@ -23,7 +24,7 @@ intentionally left unresolved and remains `owner-input-needed`.
 | D-003 | Agent orchestration | **Pydantic AI because the project is Python-first, provider-neutral, typed, and evaluation-heavy** | OpenAI Agents SDK; custom Responses loop; LangGraph | accepted |
 | D-004 | Base model/runtime | **Keep a provider-neutral interface and begin with one small open-weight instruct model plus one API reference model** | Local-only; API-only; multi-provider from day one | accepted |
 | D-005 | Model size/hardware budget | **Choose only after target hardware, latency, privacy, and spend are known** | 3B-8B local SLM; 20B-class local/server model; hosted LLM | accepted |
-| D-006 | Project/package name | **Use `bimodal_moe` as a temporary planning label; choose a durable name before the module migration** | Retain `BiModal-Stock-GAT`; new branded name | accepted |
+| D-006 | Project/package name | Use `bimodal_moe` as a temporary planning label; choose a durable name before the module migration | Retain `BiModal-Stock-GAT`; new branded name | superseded |
 | D-007 | Web application | **Preserve Streamlit for the first vertical slice, then decide whether richer trace exploration justifies a React/Next frontend** | Rebuild frontend immediately; Streamlit permanently | accepted |
 | D-008 | Attention research | **Prototype Provenance-Routed Temporal Graph Attention (PRTGA) as a hypothesis and require prior-art/ablation evidence** | GATv2 baseline only; graph transformer; standard cross-attention | accepted |
 | D-009 | Experiment tracking | **Retain MLflow initially and add agent/tool traces through OpenTelemetry-compatible instrumentation** | Replace with W&B; use Pydantic Logfire only | accepted |
@@ -35,7 +36,11 @@ intentionally left unresolved and remains `owner-input-needed`.
 | D-015 | Data package baseline | **Pydantic boundaries, Pandera tables, pandas compatibility, HTTPX/Tenacity I/O, and exchange-aware calendars; benchmark Polars rather than mandate it** | pandas/requests only; immediate Polars rewrite; Spark | accepted |
 | D-016 | Data orchestration | **Add Dagster after the first stable price/filing vertical slice; do not require Feast until online feature serving exists** | Prefect; custom CLI/cron; immediate Feast | accepted |
 | D-017 | News rights and provider tier | Treat licensing, retention, display, redistribution, and model-training rights as a release gate; bake off Tiingo/Massive and Benzinga tiers | GDELT/Hugging Face only; other enterprise news RFP | owner-input-needed |
+| D-018 | Initial market scope and cadence | **U.S. equities using end-of-day batch data first** | Global; intraday/real-time | accepted |
+| D-019 | First implementation milestone | **Build the monitored retraining control loop before MoE, adapter, or attention implementation** | MoE vertical slice first; attention prototype first | accepted |
+| D-020 | Retraining trigger and promotion governance | **Automate monitoring/eligibility; require owner action for challenger launch and champion promotion** | Fully manual loop; automated retraining/promotion | accepted |
 | D-021 | Python runtime baseline | **Move the locked environment, CI, and containers to Python 3.12 with current mutually compatible package versions and preserve compatibility through the lock file and verification suite** | Retain Python 3.10; use Python 3.11 first | accepted |
+| D-022 | Durable project/package identity | **Use `MarketReason` as the project name and `marketreason` as the distribution/import package** | Market Evidence Lab; Market Expert Mesh; retain the temporary label | accepted |
 
 ## Accepted decisions
 
@@ -98,6 +103,23 @@ intentionally left unresolved and remains `owner-input-needed`.
   baseline suite and compatibility failures must be fixed or explicitly documented.
 - Revisit when: A required GNN/LLM dependency cannot support Python 3.12 or a later runtime offers a
   measured benefit with a passing compatibility matrix.
+
+### D-022: Durable project and package identity
+
+- Status: accepted
+- Date: 2026-07-17
+- Owner statement: “Feel free to make it something more correct based on the reframe.”
+- Context: D-006 deliberately made `bimodal_moe` temporary and required a durable identity before
+  the module migration. The project now spans evidence provenance, system- and adapter-level expert
+  routing, typed tools, graph/model research, retraining operations, and a web exploration surface.
+- Decision: Use **MarketReason** as the user-facing project name. Use `marketreason` for the Python
+  distribution and eventual top-level import package. Describe it as an evidence-routed market
+  intelligence research workbench.
+- Consequences: New modules migrate under `src/marketreason/`; project-facing API/UI/package
+  metadata adopts MarketReason. Keep `bimodal-stock-gat` only where it identifies the recoverable
+  legacy experiment/model registry baseline until a compatibility migration is implemented.
+- Revisit when: A public release requires formal trademark/legal clearance, or the product leaves
+  market research and decision support for a materially different domain.
 
 ## Decision record template
 

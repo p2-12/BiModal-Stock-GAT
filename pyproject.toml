@@ -1,7 +1,7 @@
 [project]
-name = "bimodal-moe"
+name = "marketreason"
 version = "0.1.0"
-description = "Research workbench for evidence-routed U.S. EOD market modeling"
+description = "Evidence-routed market intelligence research workbench"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
