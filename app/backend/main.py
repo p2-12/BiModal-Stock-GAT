@@ -5,7 +5,15 @@ import os
 from fastapi import FastAPI, HTTPException
 
 from app.backend.schemas import GraphSnapshotRequest, PortfolioPredictRequest, PredictRequest
-from app.backend.service import AppService, AppSettings
+from app.backend.service import AppService, AppSettings, ModelBundleError
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
 
 settings = AppSettings(
     dataset_path=os.getenv("GRAPH_ARRAYS_PATH", "artifacts/graph_arrays.npz"),
@@ -13,7 +21,12 @@ settings = AppSettings(
     model_path=os.getenv("MODEL_PATH", "artifacts/model.pt"),
     scaler_path=os.getenv("SCALER_PATH", "artifacts/scaler.json"),
     calibration_path=os.getenv("CALIBRATION_PATH", "artifacts/calibration.json"),
-    mlflow_tracking_uri=os.getenv("MLFLOW_TRACKING_URI", "file:./mlruns"),
+    manifest_path=os.getenv("MANIFEST_PATH", "artifacts/artifact_manifest.json"),
+    bundle_pointer_path=os.getenv("BUNDLE_POINTER_PATH", "artifacts/current_bundle.json"),
+    monitor_report_path=os.getenv("MONITOR_REPORT_PATH", "artifacts/monitoring/latest.json"),
+    provider_cache_dir=os.getenv("PROVIDER_CACHE_DIR", "artifacts/provider_cache"),
+    mlflow_tracking_uri=os.getenv("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db"),
+    model_required=_env_bool("MODEL_REQUIRED", True),
 )
 svc = AppService(settings)
 app = FastAPI(title="BiModal Stock GAT App API")
@@ -40,6 +53,8 @@ def predict_portfolio(req: PortfolioPredictRequest):
             req.portfolio_positions,
             req.candidate_tickers,
         )
+    except ModelBundleError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

@@ -1,10 +1,9 @@
 from __future__ import annotations
 
+import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any
-
-import json
+from typing import Any, cast
 
 import numpy as np
 import torch
@@ -49,7 +48,7 @@ class PriceFeatureScaler:
         mean, scale = self._arrays()
         if price.shape[-1] != len(mean):
             raise ValueError(f"feature count mismatch: expected {len(mean)}, got {price.shape[-1]}")
-        return ((price - mean) / scale).astype(np.float32)
+        return cast(np.ndarray, ((price - mean) / scale).astype(np.float32))
 
     def transform_tensor(self, price: torch.Tensor) -> torch.Tensor:
         mean = torch.tensor(self.mean, dtype=price.dtype, device=price.device)

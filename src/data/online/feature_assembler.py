@@ -165,13 +165,9 @@ class OnlineFeatureAssembler:
             [feats[t][FEATURE_COLS].to_numpy(np.float32) for t in tickers_used], axis=0
         )
         text_arr = np.zeros((len(tickers_used), 768), dtype=np.float32)
-        mask = np.array(
-            [metadata[t]["news_event_count"] > 0 for t in tickers_used], dtype=bool
-        )
+        mask = np.array([metadata[t]["news_event_count"] > 0 for t in tickers_used], dtype=bool)
         returns_window = price_arr[:, -min(corr_window, lookback) :, 0]
-        edge_index, edge_attr = corr_graph_topk(
-            returns_window, topk=topk, use_abs=use_abs_corr
-        )
+        edge_index, edge_attr = corr_graph_topk(returns_window, topk=topk, use_abs=use_abs_corr)
         arrays = GraphArrays(
             price=price_arr[None, ...],
             text=text_arr[None, ...],

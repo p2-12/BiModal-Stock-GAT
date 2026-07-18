@@ -1,0 +1,4 @@
+interface:
+  display_name: "Maintain Project Context"
+  short_description: "Keep plans, decisions, and handoffs synchronized"
+  default_prompt: "Use $maintain-project-context to resume this repository safely and update its durable handoff."

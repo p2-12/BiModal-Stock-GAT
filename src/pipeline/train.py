@@ -3,17 +3,116 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+from typing import Any
 
 import mlflow
 import torch
+import torch.nn.functional as F
+from torch_geometric.loader import DataLoader
 
+from src.config import load_config
 from src.data.artifact_manifest import ArtifactManifest
 from src.data.price_features import FEATURE_COLS
-from src.config import load_config
 from src.pipeline.common import build_model, current_git_commit, load_dataset
 from src.services.logging import get_logger, new_trace_id
 from src.train.baselines import run_tabular_baselines
 from src.train.train_node import set_seed, train_node_model
+from src.train.trainer import prepare_data_item
+
+
+def _write_json(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+
+def _state_dict_cpu(model) -> dict[str, torch.Tensor]:
+    return {k: v.detach().cpu() for k, v in model.state_dict().items()}
+
+
+def _split_payload(dataset, splits) -> dict[str, Any]:
+    names = ["train", "val", "test"]
+    payload: dict[str, Any] = {"indices": {}, "dates": {}, "label_dates": {}}
+    label_dates = getattr(dataset.arr, "label_dates", None)
+    for name, idxs in zip(names, splits, strict=False):
+        idx_list = [int(i) for i in idxs.tolist()]
+        payload["indices"][name] = idx_list
+        payload["dates"][name] = [dataset.arr.dates[i] for i in idx_list]
+        payload["label_dates"][name] = (
+            [label_dates[i] for i in idx_list] if label_dates is not None else []
+        )
+    return payload
+
+
+def _fit_temperature_calibration(
+    model,
+    dataset,
+    val_idx,
+    task: str,
+    thresholds,
+    scaler,
+    batch_size: int,
+) -> dict:
+    if task not in {"classify", "dual"}:
+        return {
+            "method": "identity_temperature",
+            "temperature": 1.0,
+            "fitted": False,
+            "reason": "task_is_not_classification",
+        }
+    if len(val_idx) == 0:
+        return {
+            "method": "identity_temperature",
+            "temperature": 1.0,
+            "fitted": False,
+            "reason": "empty_validation_split",
+        }
+    lo, hi = thresholds
+    if lo is None or hi is None:
+        return {
+            "method": "identity_temperature",
+            "temperature": 1.0,
+            "fitted": False,
+            "reason": "missing_thresholds",
+        }
+
+    try:
+        loader = DataLoader(
+            [prepare_data_item(dataset[i], task, lo, hi, scaler) for i in val_idx],
+            batch_size=batch_size,
+            shuffle=False,
+        )
+        device = next(model.parameters()).device
+        logits_all = []
+        labels_all = []
+        model.eval()
+        with torch.no_grad():
+            for batch in loader:
+                batch = batch.to(device)
+                out = model(
+                    batch.price, batch.text, batch.text_mask, batch.edge_index, batch.edge_attr
+                )
+                logits = out["logits"] if isinstance(out, dict) else out
+                logits_all.append(logits.detach().cpu())
+                labels_all.append(batch.y.view(-1).detach().cpu())
+        logits = torch.cat(logits_all, dim=0)
+        labels = torch.cat(labels_all, dim=0)
+        temps = torch.linspace(0.5, 5.0, steps=91)
+        losses = torch.tensor([F.cross_entropy(logits / t, labels).item() for t in temps])
+        best_i = int(torch.argmin(losses).item())
+        return {
+            "method": "temperature_scaling",
+            "temperature": float(temps[best_i].item()),
+            "fitted": True,
+            "validation_n": int(labels.numel()),
+            "validation_nll": float(losses[best_i].item()),
+        }
+    except Exception as exc:
+        return {
+            "method": "identity_temperature",
+            "temperature": 1.0,
+            "fitted": False,
+            "reason": str(exc),
+        }
 
 
 def main():
@@ -22,7 +121,15 @@ def main():
     p.add_argument("--dataset", required=True)
     p.add_argument("--output-dir", default="artifacts")
     p.add_argument("--run-baselines", action="store_true")
+    p.add_argument("--publish-current", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--current-dir", help=argparse.SUPPRESS)
     args = p.parse_args()
+
+    if args.publish_current or args.current_dir is not None:
+        p.error(
+            "direct publication from training is disabled by D-020; "
+            "train into a candidate directory and use the owner-approved promotion workflow"
+        )
 
     cfg = load_config(args.config_dir)
     if cfg.train.mlflow_tracking_uri:
@@ -40,14 +147,15 @@ def main():
     logger = get_logger("train")
     run_trace_id = new_trace_id()
     set_seed(cfg.train.seed)
-    with mlflow.start_run(run_name=cfg.train.run_name):
+    git_commit = current_git_commit()
+    with mlflow.start_run(run_name=cfg.train.run_name) as run:
         logger.info(
             "training_start",
             extra={"run_trace_id": run_trace_id, "dataset_version": cfg.data.dataset_version},
         )
         mlflow.log_dict(cfg.to_dict(), "config/full_config.json")
         mlflow.log_text(json.dumps(cfg.to_dict(), indent=2), "config/full_config_pretty.json")
-        mlflow.log_param("git_commit", current_git_commit())
+        mlflow.log_param("git_commit", git_commit)
         mlflow.log_param("seed", cfg.train.seed)
         mlflow.log_param("dataset_version", cfg.data.dataset_version)
         mlflow.log_param("feature_schema_version", cfg.data.feature_schema_version)
@@ -72,22 +180,56 @@ def main():
         logger.info("training_complete", extra={"run_trace_id": run_trace_id})
         mlflow.log_metrics({"best_val_loss": min(result.history["val_loss"])})
         mlflow.log_dict(result.history, "metrics/history.json")
-        mlflow.log_dict(
-            {"splits": [s.tolist() for s in splits], "thresholds": thresholds},
-            "artifacts/splits_thresholds.json",
-        )
         model_path = output_dir / "model.pt"
         scaler_path = output_dir / "scaler.json"
         calibration_path = output_dir / "calibration.json"
         manifest_path = output_dir / "artifact_manifest.json"
-        torch.save(model.state_dict(), model_path)
+        thresholds_path = output_dir / "thresholds.json"
+        splits_path = output_dir / "splits.json"
+        test_indices_path = output_dir / "test_indices.json"
+        baseline_metrics_path = output_dir / "baseline_metrics.json"
+
+        torch.save(_state_dict_cpu(model), model_path)
         if result.scaler is not None:
             result.scaler.save(scaler_path)
-        calibration = {"method": "identity_temperature", "temperature": 1.0}
-        calibration_path.write_text(json.dumps(calibration, indent=2), encoding="utf-8")
+        else:
+            raise RuntimeError("training did not produce a scaler")
+
+        split_payload = _split_payload(dataset, splits)
+        thresholds_payload = {
+            "mode": cfg.data.label_mode,
+            "threshold_k": cfg.data.threshold_k,
+            "lo": thresholds[0],
+            "hi": thresholds[1],
+        }
+        calibration = _fit_temperature_calibration(
+            model=model,
+            dataset=dataset,
+            val_idx=splits[1],
+            task=cfg.train.task,
+            thresholds=thresholds,
+            scaler=result.scaler,
+            batch_size=cfg.train.batch_size,
+        )
+        _write_json(calibration_path, calibration)
+        _write_json(thresholds_path, thresholds_payload)
+        _write_json(splits_path, split_payload)
+        _write_json(test_indices_path, {"test_indices": split_payload["indices"]["test"]})
+        mlflow.log_dict(
+            {"splits": split_payload["indices"], "thresholds": thresholds_payload},
+            "artifacts/splits_thresholds.json",
+        )
         split_dates = {
             name: [dataset.arr.dates[int(i)] for i in idxs]
             for name, idxs in zip(["train", "val", "test"], splits, strict=False)
+        }
+        dataset_shape = {
+            "price": list(dataset.arr.price.shape),
+            "text": list(dataset.arr.text.shape),
+            "text_mask": list(dataset.arr.text_mask.shape),
+            "future_ret": list(dataset.arr.future_ret.shape),
+            "snapshot_count": len(dataset.arr.dates),
+            "ticker_count": len(dataset.arr.tickers),
         }
         manifest = ArtifactManifest(
             dataset_version=cfg.data.dataset_version,
@@ -107,22 +249,35 @@ def main():
                 "price_serving": "alpha_vantage_time_series_daily",
                 "news": "alpha_vantage_news_sentiment,sec_edgar,gdelt",
             },
+            model_path=str(model_path),
+            calibration_path=str(calibration_path),
+            thresholds_path=str(thresholds_path),
+            splits_path=str(splits_path),
+            test_indices_path=str(test_indices_path),
+            mlflow_run_id=run.info.run_id,
+            git_commit=git_commit,
+            dataset_shape=dataset_shape,
+            ticker_universe=list(dataset.arr.tickers),
         )
         manifest.save(manifest_path)
         mlflow.log_artifact(str(model_path), artifact_path="")
         mlflow.log_artifact(str(scaler_path), artifact_path="")
         mlflow.log_artifact(str(calibration_path), artifact_path="")
         mlflow.log_artifact(str(manifest_path), artifact_path="")
+        mlflow.log_artifact(str(thresholds_path), artifact_path="")
+        mlflow.log_artifact(str(splits_path), artifact_path="")
+        mlflow.log_artifact(str(test_indices_path), artifact_path="")
+        baseline_metrics = {}
         if args.run_baselines and thresholds[0] is not None:
             baseline_metrics = {
                 f"baseline_{res.name}_{metric}": value
                 for res in run_tabular_baselines(dataset, splits, thresholds)
                 for metric, value in res.metrics.items()
             }
-            mlflow.log_metrics(baseline_metrics)
-            (output_dir / "baseline_metrics.json").write_text(
-                json.dumps(baseline_metrics, indent=2), encoding="utf-8"
-            )
+            if baseline_metrics:
+                mlflow.log_metrics(baseline_metrics)
+        _write_json(baseline_metrics_path, baseline_metrics)
+        mlflow.log_artifact(str(baseline_metrics_path), artifact_path="")
 
 
 if __name__ == "__main__":

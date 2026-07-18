@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import cast
+
 import torch
 import torch.nn as nn
 
@@ -16,7 +18,7 @@ class PriceLSTMEncoder(nn.Module):
         # price_seq: [S, L, F] or [B*S, L, F] depending on packing
         _, (h, _) = self.lstm(price_seq)
         out = h[-1]  # [*, H]
-        return self.drop(out)
+        return cast(torch.Tensor, self.drop(out))
 
 
 class TextProjector(nn.Module):
@@ -32,4 +34,4 @@ class TextProjector(nn.Module):
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.net(x)
+        return cast(torch.Tensor, self.net(x))

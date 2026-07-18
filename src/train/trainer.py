@@ -29,8 +29,8 @@ from .labels import thresholds_from_train, to_3class_labels
 
 @dataclass
 class TrainResult:
-    best_state_dict: dict
-    history: dict
+    best_state_dict: dict[str, torch.Tensor] | None
+    history: dict[str, list[float]]
     scaler: PriceFeatureScaler | None = None
 
 
@@ -156,9 +156,9 @@ def train_node_model(
         raise ValueError("task must be one of {'classify', 'regress', 'dual'}")
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
     best_val = float("inf")
-    best_state = None
+    best_state: dict[str, torch.Tensor] | None = None
     bad = 0
-    history = {"train_loss": [], "val_loss": []}
+    history: dict[str, list[float]] = {"train_loss": [], "val_loss": []}
     for epoch in range(1, epochs + 1):
         model.train()
         tr_loss = 0.0

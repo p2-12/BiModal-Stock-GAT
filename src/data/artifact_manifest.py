@@ -1,11 +1,10 @@
 from __future__ import annotations
 
+import json
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-
-import json
 
 
 @dataclass(frozen=True)
@@ -23,9 +22,16 @@ class ArtifactManifest:
     thresholds: tuple[float, float] | None
     split_dates: dict[str, list[str]]
     source_versions: dict[str, str]
-    generated_at_utc: str = field(
-        default_factory=lambda: datetime.now(timezone.utc).isoformat()
-    )
+    model_path: str | None = None
+    calibration_path: str | None = None
+    thresholds_path: str | None = None
+    splits_path: str | None = None
+    test_indices_path: str | None = None
+    mlflow_run_id: str | None = None
+    git_commit: str | None = None
+    dataset_shape: dict[str, Any] = field(default_factory=dict)
+    ticker_universe: list[str] = field(default_factory=list)
+    generated_at_utc: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)
@@ -52,7 +58,18 @@ class ArtifactManifest:
             thresholds=thresholds,
             split_dates={k: list(v) for k, v in payload.get("split_dates", {}).items()},
             source_versions=dict(payload.get("source_versions", {})),
-            generated_at_utc=payload["generated_at_utc"],
+            model_path=payload.get("model_path"),
+            calibration_path=payload.get("calibration_path"),
+            thresholds_path=payload.get("thresholds_path"),
+            splits_path=payload.get("splits_path"),
+            test_indices_path=payload.get("test_indices_path"),
+            mlflow_run_id=payload.get("mlflow_run_id"),
+            git_commit=payload.get("git_commit"),
+            dataset_shape=dict(payload.get("dataset_shape", {})),
+            ticker_universe=list(payload.get("ticker_universe", [])),
+            generated_at_utc=payload.get(
+                "generated_at_utc", datetime.now(timezone.utc).isoformat()
+            ),
         )
 
     def save(self, path: str | Path) -> None:

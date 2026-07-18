@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import cast
+
 import torch
 import torch.nn as nn
 
@@ -34,4 +36,4 @@ class GatedFusion(nn.Module):
         # If no news, force gate toward price by zeroing the effective text contribution
         g_eff = g * mask  # when mask=0 -> 0
         out = price_h + g_eff * (text_h - price_h)
-        return out
+        return cast(torch.Tensor, out)

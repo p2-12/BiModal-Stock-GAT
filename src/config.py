@@ -52,7 +52,7 @@ class TrainConfig:
     task: str = "classify"
     regression_loss_weight: float = 0.2
     experiment_name: str = "bimodal-stock-gat"
-    mlflow_tracking_uri: str | None = None
+    mlflow_tracking_uri: str | None = "sqlite:///mlflow.db"
     run_name: str | None = None
 
 

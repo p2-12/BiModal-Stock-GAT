@@ -1,6 +1,47 @@
-# Bimodal Correlation-Weighted GAT for Stock Movement Prediction
+# BiModal MoE Research Workbench (reframing in progress)
 
-## Training/Evaluation Pipeline
+This repository contains a correlation-weighted GAT for 30-calendar-day U.S. EOD stock research,
+plus FastAPI and Streamlit applications. Its approved reframe into a typed, tool-using LLM/SLM
+mixture-of-experts research workbench is now under construction. The current GAT remains the first
+quantitative expert and evaluation baseline.
+
+The staged system-MoE then adapter-MoE direction, Pydantic AI, Streamlit-first UI, PRTGA research
+hypothesis, uv environment, professional data foundation, and U.S. EOD retraining priority are
+approved in the decision register. PRTGA is not an established novelty claim. D-017 remains open for
+news rights/provider tier.
+
+Start here:
+
+- [`WORKPLAN.md`](WORKPLAN.md) — phased repository-wide build plan and gates.
+- [`DECISIONS.md`](DECISIONS.md) — proposals that require owner approval.
+- [`HANDOFF.md`](HANDOFF.md) — exact current state and next action for another agent.
+- [`docs/proposed-architecture.md`](docs/proposed-architecture.md) — target system and attention
+  research hypothesis.
+- [`docs/knowledge/`](docs/knowledge/) — repository audit, source-linked model research, and the
+  professional data-stack/provider review.
+- [`docs/cleanup-plan.md`](docs/cleanup-plan.md) — safe fresh-build cleanup sequence.
+
+The system is intended for research and decision support, not financial advice or autonomous trade
+execution, unless the owner explicitly changes that boundary.
+
+## Development environment
+
+Python 3.12, `pyproject.toml`, and `uv.lock` are authoritative. Install every currently supported
+surface and verify it with:
+
+```bash
+uv sync --all-extras --locked
+uv run pytest -q
+uv run black --check src app tests
+uv run ruff check src app tests
+uv run mypy src app
+```
+
+The core includes Pydantic/Pandera, Arrow/Parquet, DuckDB, HTTPX/Tenacity, and exchange calendars.
+Optional groups isolate model, web, agent/telemetry, performance-benchmark, and developer packages.
+`requirements.txt` remains only as a legacy compatibility list.
+
+## Current GAT baseline: training/evaluation pipeline
 
 This project now includes dedicated pipeline entrypoints in `src/pipeline/` and structured configs in `configs/`:
 
@@ -8,73 +49,149 @@ This project now includes dedicated pipeline entrypoints in `src/pipeline/` and 
 - `configs/model.yaml`
 - `configs/train.yaml`
 
-### 1) First training run
+### 1) Build the first 30-calendar-day dataset
 
 ```bash
-python -m src.pipeline.train \
+uv run python -m src.pipeline.build_dataset \
+  --config-dir configs \
+  --tickers AAPL,MSFT,NVDA,AMZN,GOOGL,META,JPM,XOM,SPY,QQQ,DIA \
+  --start 2015-01-01 \
+  --end 2026-05-28 \
+  --cache-prices artifacts/stooq_prices_cache.pkl \
+  --output-arrays artifacts/graph_arrays.npz \
+  --output-dataset artifacts/graph_dataset.pt \
+  --version-dir artifacts/datasets/stooq_30d_v1_20260528 \
+  --no-text
+```
+
+This writes scalar 30-calendar-day labels and `label_dates`, replacing older
+multi-horizon artifacts.
+
+If Stooq returns an API-key instruction page, set `STOOQ_API_KEY` and rerun the
+same command.
+
+### 2) First training run
+
+```bash
+uv run python -m src.pipeline.train \
   --config-dir configs \
   --dataset artifacts/graph_dataset.pt \
-  --output-dir artifacts \
+  --output-dir artifacts/model_bundles/stooq_30d_v1_20260528 \
   --run-baselines
 ```
 
-Training now writes a serving bundle into `artifacts/`:
+Training writes a candidate bundle into the output directory:
 
 - `model.pt`
 - `scaler.json`
+- `thresholds.json`
 - `calibration.json`
+- `splits.json`
+- `test_indices.json`
 - `artifact_manifest.json`
+- `baseline_metrics.json`
+
+Direct `--publish-current`/`--current-dir` arguments are disabled by D-020. Training can only write a
+candidate directory; publication is a separate owner-approved operation.
 
 The default target is a 30-calendar-day return label using the first available trading
 close on or after the target date. Splits are chronological with a 30-day embargo.
 
-### 2) Re-training run (new cut date + benchmark gate)
+### 3) Re-training run (new cut date + benchmark gate)
+
+**Current limitation:** this command is a prototype promotion helper, not a complete retraining loop.
+It expects an existing candidate run, compares one validation-loss metric, and uses deprecated MLflow
+stages. Direct publication from training is now rejected, but the drift, challenger-validation,
+registry-alias, and rollback loop remains to be built as specified in
+[`docs/knowledge/retraining-loop.md`](docs/knowledge/retraining-loop.md).
 
 ```bash
-python -m src.pipeline.retrain \
+uv run python -m src.pipeline.retrain \
   --new-cut-date 2026-05-01 \
   --backfill-days 120 \
   --candidate-run-id <mlflow_run_id> \
   --champion-model-name bimodal-stock-gat
 ```
 
-### 3) Offline evaluation
+### 4) Offline evaluation
 
 By run id:
 
 ```bash
-python -m src.pipeline.evaluate \
+uv run python -m src.pipeline.evaluate \
   --config-dir configs \
   --dataset artifacts/graph_dataset.pt \
   --run-id <mlflow_run_id>
 ```
 
-By registry URI (name+stage):
+By registry URI (name+alias, after Phase RT):
 
 ```bash
-python -m src.pipeline.evaluate \
+uv run python -m src.pipeline.evaluate \
   --config-dir configs \
   --dataset artifacts/graph_dataset.pt \
-  --model-uri models:/bimodal-stock-gat/Staging
+  --model-uri models:/bimodal-stock-gat@champion
 ```
 
-### 4) Model promotion flow
+### 5) Model promotion flow
 
 Register weights + signature:
 
 ```bash
-python -m src.pipeline.register \
+uv run python -m src.pipeline.register \
   --config-dir configs \
   --dataset artifacts/graph_dataset.pt \
   --model-path artifacts/model.pt \
   --name bimodal-stock-gat
 ```
 
-Automatic promote-to-staging logic is handled by `src/pipeline/retrain.py`, which compares the candidate metric against the current production champion and only promotes on improvement.
+The current `src/pipeline/retrain.py` only compares one candidate metric with the registered
+champion. Phase RT will replace this with measured drift, isolated challengers, walk-forward and
+multi-metric gates, MLflow aliases, explicit owner approval, atomic publication, and rollback.
+
+The first D-020 safety slice is available now. Inspect and hash a complete candidate without
+publishing it:
+
+```bash
+uv run python -m src.pipeline.promote inspect \
+  --candidate-dir artifacts/model_bundles/stooq_30d_v1_20260528
+```
+
+After reviewing the candidate and full validation report, the owner creates an approval file bound
+to the printed directory and bundle digest:
+
+```json
+{
+  "schema_version": 1,
+  "decision_id": "PROM-YYYYMMDD-001",
+  "approved_by": "project-owner",
+  "approved_at_utc": "2026-07-17T20:05:00+00:00",
+  "owner_approved": true,
+  "candidate_dir": "/absolute/path/to/candidate",
+  "candidate_bundle_sha256": "<inspect output>",
+  "expected_current_bundle_sha256": null
+}
+```
+
+Use `null` only for the first champion. Later approvals must name the current digest so stale
+approvals cannot replace a newer champion. Apply the approval atomically:
+
+```bash
+uv run python -m src.pipeline.promote apply \
+  --candidate-dir artifacts/model_bundles/stooq_30d_v1_20260528 \
+  --approval artifacts/approvals/PROM-YYYYMMDD-001.json \
+  --pointer artifacts/current_bundle.json
+```
+
+The API resolves and verifies `artifacts/current_bundle.json` by default; override it with
+`BUNDLE_POINTER_PATH`. Multi-metric gates, MLflow alias synchronization, a rollback command, and a
+trusted approval UI remain Phase RT work. Do not create an approval file without the project owner's
+explicit candidate-specific decision.
 
 ## App package (FastAPI + Streamlit)
 
 A new `app/` package provides:
+
 - FastAPI backend for prediction, graph snapshots, MLflow metrics, and live monitor endpoints.
 - Streamlit frontend with 4 tabs:
   1. Portfolio Signals
@@ -91,7 +208,52 @@ Key API endpoints:
 
 For personal research defaults, historical training data uses Stooq; serving is wired for
 Alpha Vantage daily prices and news/sentiment, SEC EDGAR filings, and GDELT broad news.
-Set `ALPHA_VANTAGE_API_KEY` and `SEC_USER_AGENT` before enabling live refresh workflows.
+Set `STOOQ_API_KEY` for Stooq CSV downloads if prompted by Stooq. Set
+`ALPHA_VANTAGE_API_KEY` and `SEC_USER_AGENT` before enabling live refresh workflows.
+
+Strict model serving is the default. Set `MODEL_REQUIRED=false` only when you want
+explicit demo heuristic predictions without a trained bundle.
+
+### Provider fixture refresh
+
+After adding API keys, cache provider payloads with:
+
+```bash
+export ALPHA_VANTAGE_API_KEY="..."
+export SEC_USER_AGENT="Your Name your.email@example.com"
+
+uv run python -m src.pipeline.fetch_provider_fixtures \
+  --tickers AAPL,MSFT,NVDA \
+  --as-of 2026-05-28 \
+  --price-lookback-days 100 \
+  --news-lookback-days 7 \
+  --filing-lookback-days 30 \
+  --output-dir artifacts/provider_cache
+```
+
+### Persisted drift and retraining eligibility
+
+Generate a network-free report from a fixed graph artifact:
+
+```bash
+uv run python -m src.pipeline.monitor \
+  --dataset artifacts/graph_arrays.npz \
+  --dataset-version stooq_30d_v1_20260528 \
+  --output artifacts/monitoring/latest.json
+```
+
+The monitor records finite-data integrity, per-feature two-sample KS distance, and graph-edge
+turnover across fixed reference/current windows. Repeated breaches can mark a challenger as
+`eligible`, but cannot launch training or promote it. Thresholds are labeled
+`bootstrap-v1-uncalibrated` until historical calibration is completed. `/monitor/live` and the
+Streamlit Sources & Monitor tab read this persisted report; they no longer emit synthetic drift.
+
+### Canonical data foundation
+
+`src/data/canonical/` provides the first professional data slice: content-addressed immutable bronze
+payloads, secret-redacted request manifests, stable issuer/listing IDs, effective/available/retrieved
+times, and validated silver EOD Parquet with DuckDB point-in-time queries. Its rights class defaults
+to `unknown`; do not retain, display, redistribute, or train on news until D-017 is decided.
 
 ### Local deployment
 

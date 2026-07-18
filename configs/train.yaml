@@ -7,5 +7,5 @@ patience: 8
 task: dual
 regression_loss_weight: 0.2
 experiment_name: bimodal-stock-gat
-mlflow_tracking_uri: null
+mlflow_tracking_uri: sqlite:///mlflow.db
 run_name: null

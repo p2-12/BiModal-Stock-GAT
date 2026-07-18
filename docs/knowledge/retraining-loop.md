@@ -1,0 +1,251 @@
+# EOD Monitoring and Retraining Control Loop
+
+Last researched: 2026-07-17
+Status: pre-implementation specification
+
+Implementation update, 2026-07-17: RT-0 and RT-1 are complete at the foundation level. The Python
+3.12 uv lock passes 27 tests, formatting, lint, and typing. Training rejects direct publication; the
+promotion boundary hashes the complete candidate, requires candidate-specific owner approval,
+rejects stale champion state, atomically writes the serving pointer, and verifies it in the API.
+The first persisted monitor measures data integrity, per-feature two-sample KS distance, and graph
+edge turnover, carries alert persistence, and creates idempotent eligibility decisions. Prediction,
+delayed-performance, segment, and operations metrics; challenger behavior; MLflow alias
+transactions; rollback; and trusted approval authentication remain pending.
+
+## Owner-approved scope
+
+- First-market scope: U.S. equities only.
+- Data cadence: end of day; no intraday or real-time requirement in the first build.
+- First implementation priority: establish reproducible initial training and validation, monitor the
+  deployed model, and retrain when drift evidence warrants it.
+
+Provider budget and news/data usage rights remain open, but they do not block a price-only,
+network-free retraining foundation built from versioned fixtures.
+
+## Current repository behavior
+
+The repository already has dataset-building, training, evaluation, MLflow, model-bundle, API, and UI
+pieces. It does **not** yet have a retraining control loop:
+
+1. `retrain.py` requires an already-trained candidate; it does not ingest, validate, train, or run
+   walk-forward evaluation.
+2. Promotion is based only on lower `best_val_loss`; metric direction, minimum improvement,
+   non-inferiority gates, calibration, stability, financial simulation, and data quality are absent.
+3. The no-champion path assumes model version `1`, rather than resolving the candidate version.
+4. It uses deprecated MLflow stages. Current MLflow documentation recommends model aliases and
+   version tags; stages have been deprecated since MLflow 2.9.
+5. At audit time, `train --publish-current` copied a candidate bundle into the serving location
+   before an independent promotion gate. It is now disabled; candidate creation and deployment are
+   separate.
+6. Current drift helpers compare means only; they are not distribution or concept-drift assessments.
+7. `/monitor/live` now reads a validated persisted report; it returns `unavailable` rather than
+   synthetic values when no report exists. The current report still lacks prediction, realized-
+   performance, segment, and operational metrics.
+8. There is no reference window, delayed-label join, alert persistence, cooldown, immutable drift
+   decision, shadow evaluation, or rollback exercise.
+
+Relevant code: `src/pipeline/retrain.py`, `src/pipeline/train.py`, `src/pipeline/evaluate.py`,
+`tests/test_data_quality.py`, and `app/backend/service.py`.
+
+Source: [MLflow model registry workflow](https://mlflow.org/docs/latest/ml/model-registry/workflow).
+
+## Target control loop
+
+```mermaid
+flowchart LR
+    A["U.S. EOD data closes"] --> B["Ingest immutable batch"]
+    B --> C{"Schema, freshness, quality pass?"}
+    C -- "No" --> Q["Quarantine and alert"]
+    C -- "Yes" --> D["Materialize point-in-time snapshot"]
+    D --> E["Score with champion"]
+    E --> F["Record predictions and graph state"]
+    F --> G["Update drift windows"]
+    G --> H{"Labels mature and/or drift persists?"}
+    H -- "No" --> I["Continue monitoring"]
+    H -- "Yes" --> J["Create retraining decision"]
+    J --> K["Build isolated challenger"]
+    K --> L["Walk-forward and gate suite"]
+    L -- "Fail" --> M["Reject with evidence"]
+    L -- "Pass" --> N["Owner reviews promotion"]
+    N -- "Approve" --> O["Move champion alias atomically"]
+    N -- "Reject" --> M
+    O --> P["Smoke test, monitor, retain rollback alias"]
+```
+
+Drift is a reason to investigate or create a challenger; it is not proof that a new model is better.
+
+## Cadence and label maturity
+
+### Every completed U.S. trading session
+
+1. Wait for the provider's documented EOD completeness boundary.
+2. Ingest and retain the raw batch plus retrieval manifest.
+3. Validate schema, sessions, identifiers, duplicates, missingness, OHLC invariants, returns,
+   corporate-action flags, universe changes, and freshness.
+4. Materialize a versioned EOD evidence/feature snapshot.
+5. Run champion batch inference and store predictions, probabilities, abstentions, graph statistics,
+   model/data versions, and trace ID.
+6. Calculate metrics that need no realized label: data health, feature/prediction/graph drift,
+   confidence, coverage, latency, and source health.
+
+### When 30-calendar-day labels mature
+
+1. Resolve the first valid U.S. trading close on or after the target date using an exchange calendar.
+2. Join the outcome to the original prediction by immutable prediction/snapshot ID.
+3. Never recompute the original feature snapshot with corrected future knowledge.
+4. Calculate realized model, calibration, coverage, stability, and research-simulation metrics for
+   sufficiently populated windows.
+5. Record late corrections as new metric versions with their own retrieval time.
+
+### Proposed initial review schedule
+
+- EOD: ingestion, data checks, prediction recording, and label-maturity processing.
+- Weekly: drift-window report and alert-state update.
+- Monthly: retraining-eligibility review, provided enough independent matured observations exist.
+- Event-driven: quarantine for schema/source corruption; rollback review for severe post-deployment
+  regression.
+
+Exact windows and thresholds remain proposals. Overlapping 30-day labels are not independent, so
+eligibility must use observation counts and elapsed horizon blocks rather than treating every daily
+row as an independent result.
+
+## Monitoring contract
+
+Every metric declares: name/version, entity scope, reference/current window, sample count, value,
+warning/failure threshold, direction, severity, status, reasons, dataset/model versions, and time.
+
+| Layer | Monitor | Typical action |
+| --- | --- | --- |
+| Source/data health | freshness, completeness, schema, duplicates/revisions, corporate actions, universe churn | quarantine; never retrain corrupt data |
+| Feature drift | univariate distributions and multivariate/regime summaries | observe or challenger eligibility |
+| Prediction drift | score/class/confidence/abstention distributions and coverage | observe or challenger eligibility |
+| Graph drift | edge turnover, weights, density, centrality, connected components | observe or challenger eligibility |
+| Realized performance | error/ranking/classification, calibration, coverage and segment stability | challenger or rollback review |
+| Research utility | turnover, cost-adjusted simulation, drawdown and benchmark-relative behavior | promotion/non-inferiority gate |
+| Operations | inference failures, latency, invalid output, bundle/data mismatch | quarantine or rollback |
+
+Guardrails:
+
+- Calibrate thresholds from stable historical windows rather than copying library defaults.
+- Use minimum sample requirements and persistent alerts to limit false positives.
+- Segment by sector, liquidity, regime, and active/delisted status when samples permit.
+- Maintain a fixed validation anchor plus a rolling reference.
+- Never trigger retraining solely because source data is corrupt or incomplete.
+
+Evidently can calculate configurable reference-versus-current distribution drift, but its docs call
+for separate null checks and allow custom methods/thresholds. It should be an optional metric engine
+behind project-owned contracts, not the owner of policy. NannyML is worth a later spike for delayed
+targets, but its confidence-based estimator assumes calibrated probabilities and cannot replace
+realized 30-day evaluation.
+
+Sources: [Evidently data drift](https://docs.evidentlyai.com/metrics/explainer_drift) and
+[NannyML confidence-based estimation](https://nannyml.readthedocs.io/en/main/nannyml/nannyml.performance_estimation.confidence_based.html).
+
+## Retraining state machine
+
+| State | Meaning | Typical next state |
+| --- | --- | --- |
+| `healthy` | checks pass; no persistent warning | `observe` or `quarantined` |
+| `observe` | warning exists but evidence is insufficient | `healthy`, `eligible`, or `quarantined` |
+| `eligible` | persistent evidence and enough matured data | `candidate_running` |
+| `candidate_running` | isolated snapshot is training/evaluating | `candidate_passed` or `candidate_failed` |
+| `candidate_passed` | all automated gates pass | `awaiting_owner` |
+| `awaiting_owner` | promotion report is complete | `promoted` or `candidate_rejected` |
+| `promoted` | champion alias moved and smoke tests pass | `healthy` or `rollback_review` |
+| `quarantined` | data/source/artifact integrity failed | `healthy` after repair/backfill |
+| `rollback_review` | serving regression or integrity incident | restore prior champion or waive |
+
+Every transition writes immutable `retrain_decision.json` evidence with rule results, artifact IDs,
+actor, timestamp, prior/new state, and reason. Idempotency keys prevent duplicate candidates.
+
+## Challenger validation and promotion
+
+### Isolation
+
+- Freeze the gold dataset snapshot, universe, labels-as-known cutoff, configuration, feature schema,
+  code commit, environment lock, seeds, and source manifests.
+- Write the candidate to its own directory and MLflow run. Never use `--publish-current` while
+  training a candidate.
+- Verify bundle checksums and load it in a clean process before evaluation.
+
+### Evaluation
+
+- Use purged/embargoed walk-forward folds consistent with the 30-day outcome horizon.
+- Keep an untouched final temporal holdout and compare champion/challenger on identical slices.
+- Compare with naive, linear/tree, current GAT, and later dense/MoE baselines.
+- Use multiple seeds when training variance is material.
+- Report uncertainty and paired differences, not only point estimates.
+- Evaluate meaningful segments and mark insufficient samples as inconclusive.
+
+Represent gates as data rather than hard-coded `candidate < champion` logic:
+
+```text
+metric | direction | minimum_delta | max_regression | required | segment | window
+```
+
+A candidate needs all integrity checks, primary-metric practical improvement, non-inferior
+calibration/stability/key segments, acceptable simulation/latency/failure metrics, a clean bundle/API
+smoke test, and initially an owner-approved promotion report.
+
+Do not repeatedly tune on the final holdout. Roll evaluation windows under a documented policy.
+
+## Registry, deployment, and rollback
+
+- Retain MLflow and use registered-model aliases such as `champion`, `challenger`, and `rollback`;
+  use tags for validation status, dataset, schema, git commit, and decision ID. MLflow recommends
+  aliases/tags and has deprecated model stages.
+- Serving resolves one immutable bundle version. Moving an alias does not mutate a bundle.
+- Promotion retains the old champion as `rollback`, moves the approved version to `champion`,
+  publishes the serving pointer atomically, and runs smoke/integrity checks.
+- A failed smoke test restores the prior pointer/alias and records a failed deployment decision.
+
+Source: [MLflow aliases and tags](https://mlflow.org/docs/latest/ml/model-registry/workflow).
+
+## Orchestration and packages
+
+First implement deterministic domain functions and network-free CLI tests. Orchestration calls those
+functions; it must not contain drift or promotion policy.
+
+- Retain MLflow for experiment runs, artifacts, versions, aliases, and tags.
+- Use Pydantic for monitor, gate, decision, and promotion contracts.
+- Use Pandera/Arrow schemas for monitoring tables.
+- Evaluate Evidently behind the drift interface after comparison on project fixtures.
+- Defer NannyML until probabilities are demonstrably calibrated.
+- Add Dagster after the vertical slice is deterministic. EOD snapshots, matured labels, monitoring
+  reports, candidates, and promotion reports become partitioned assets. Dagster asset jobs can be
+  launched manually, on schedules, or from sensors.
+
+Source: [Dagster asset jobs](https://master.dagster.dagster-docs.io/concepts/assets/asset-jobs).
+
+## Web exploration requirements
+
+The retained web app should show champion/rollback versions, data cutoff, EOD and label watermarks,
+drift trends and windows, alert persistence, impacted segments, retraining state, gate evidence,
+decision history, smoke-test result, and rollback readiness.
+
+Until authentication exists, promotion remains a CLI/manual registry action and the UI is read-only.
+
+## First implementation milestone
+
+1. **RT-0 Baseline:** lock the environment, run existing tests, reproduce one training bundle, and
+   document failures without changing behavior.
+2. **RT-1 Contracts:** add monitoring, metric, alert, decision, gate, promotion, and alias contracts.
+3. **RT-2 Reproducible data:** version U.S. EOD datasets/windows and remove causal backward fill.
+4. **RT-3 Real monitoring:** replace synthetic output and mean-only helpers with persisted metrics.
+5. **RT-4 Challenger:** compose build -> train -> evaluate -> report without publishing candidates.
+6. **RT-5 Promotion:** use aliases/tags, multi-gate comparison, owner approval, atomic publish,
+   smoke test, and rollback.
+7. **RT-6 Orchestration:** schedule only after RT-1 through RT-5 are deterministic.
+8. **RT-7 UI:** expose real monitoring, gate evidence, lineage, and history read-only first.
+
+Exit criteria: a fixture EOD batch is idempotent; labels mature without leakage; drift creates one
+auditable decision; a challenger cannot overwrite the champion; gates are reproducible; promotion
+is atomic and owner-authorized; and the prior champion can be restored and smoke-tested.
+
+## Approved governance boundary
+
+D-020 is accepted. Automate EOD monitoring and retraining eligibility, but initially require an
+owner action to launch a challenger and always require owner approval to promote it. Drift by itself
+cannot consume training resources or change the served model. Revisit automatic challenger creation
+only after successful shadow cycles; revisit automatic promotion only as a separate owner decision
+after reliable gates and rollback drills are demonstrated.

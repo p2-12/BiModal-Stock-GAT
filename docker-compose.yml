@@ -27,6 +27,7 @@ services:
       GRAPH_ARRAYS_PATH: /workspace/artifacts/graph_arrays.npz
     volumes:
       - ./:/workspace
+      - /workspace/.venv
     ports:
       - "8000:8000"
     depends_on:
@@ -41,6 +42,7 @@ services:
       API_URL: http://api:8000
     volumes:
       - ./:/workspace
+      - /workspace/.venv
     working_dir: /workspace
     ports:
       - "8501:8501"

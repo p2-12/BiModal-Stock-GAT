@@ -1,17 +1,86 @@
+[project]
+name = "bimodal-moe"
+version = "0.1.0"
+description = "Research workbench for evidence-routed U.S. EOD market modeling"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "duckdb>=1.2,<2",
+    "exchange-calendars>=4.10,<5",
+    "httpx>=0.28,<1",
+    "joblib>=1.4,<2",
+    "matplotlib>=3.9,<4",
+    "networkx>=3.4,<4",
+    "numpy>=1.26,<3",
+    "pandas>=2.2,<3",
+    "pandera[pandas]>=0.24,<1",
+    "pyarrow>=18,<23",
+    "pydantic>=2.10,<3",
+    "pydantic-settings>=2.7,<3",
+    "pyyaml>=6,<7",
+    "requests>=2.32,<3",
+    "scikit-learn>=1.5,<2",
+    "tenacity>=9,<10",
+    "tqdm>=4.67,<5",
+]
+
+[project.optional-dependencies]
+agents = [
+    "opentelemetry-api>=1.29,<2",
+    "opentelemetry-sdk>=1.29,<2",
+    "pydantic-ai>=0.1,<2",
+]
+model = [
+    "datasets>=3,<5",
+    "mlflow>=2.19,<4",
+    "torch>=2.6,<3",
+    "torch-geometric>=2.6,<3",
+    "transformers>=4.48,<6",
+    "xgboost>=2.1,<4",
+]
+performance = [
+    "polars>=1.19,<2",
+]
+web = [
+    "fastapi>=0.115,<1",
+    "plotly>=5.24,<7",
+    "streamlit>=1.41,<2",
+    "uvicorn[standard]>=0.34,<1",
+]
+
+[dependency-groups]
+dev = [
+    "black>=24.10,<27",
+    "mypy>=1.14,<2",
+    "pytest>=8.3,<10",
+    "pytest-cov>=6,<8",
+    "ruff>=0.9,<1",
+    "types-pyyaml>=6.0.12",
+    "types-requests>=2.32",
+    "vulture>=2.14,<3",
+]
+
+[tool.uv]
+package = false
+default-groups = ["dev"]
+
 [tool.black]
 line-length = 100
-target-version = ["py310"]
+target-version = ["py312"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py310"
+target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B"]
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.12"
 ignore_missing_imports = true
 warn_return_any = true
 warn_unused_configs = true
 
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

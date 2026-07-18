@@ -68,24 +68,6 @@ class OpenSourceNewsProvider:
         return events
 
 
-class ScraperNewsProvider:
-    name = "scraper"
-
-    def fetch(
-        self, tickers: Iterable[str], start_utc: dt.datetime, end_utc: dt.datetime
-    ) -> list[NewsEvent]:
-        return []
-
-
-class PaidApiNewsProvider:
-    name = "paid_api"
-
-    def fetch(
-        self, tickers: Iterable[str], start_utc: dt.datetime, end_utc: dt.datetime
-    ) -> list[NewsEvent]:
-        return []
-
-
 class AlphaVantageNewsProvider:
     name = "alpha_vantage_news_sentiment"
 
@@ -99,36 +81,47 @@ class AlphaVantageNewsProvider:
             return []
         events: list[NewsEvent] = []
         for ticker in tickers:
+            params: dict[str, str | int] = {
+                "function": "NEWS_SENTIMENT",
+                "tickers": ticker,
+                "time_from": start_utc.strftime("%Y%m%dT%H%M"),
+                "time_to": end_utc.strftime("%Y%m%dT%H%M"),
+                "limit": 200,
+                "apikey": self.api_key,
+            }
             resp = requests.get(
                 "https://www.alphavantage.co/query",
-                params={
-                    "function": "NEWS_SENTIMENT",
-                    "tickers": ticker,
-                    "time_from": start_utc.strftime("%Y%m%dT%H%M"),
-                    "time_to": end_utc.strftime("%Y%m%dT%H%M"),
-                    "limit": 200,
-                    "apikey": self.api_key,
-                },
+                params=params,
                 timeout=30,
             )
             resp.raise_for_status()
-            for item in resp.json().get("feed", []):
-                ts = pd.to_datetime(item.get("time_published"), format="%Y%m%dT%H%M%S", utc=True)
-                summary = item.get("summary") or item.get("title") or ""
-                ev = NewsEvent(
-                    ticker=ticker,
-                    timestamp_utc=ts.to_pydatetime(),
-                    headline=item.get("title") or "Untitled",
-                    content=summary,
-                    language="en",
-                    source=self.name,
-                    ingestion_time_utc=dt.datetime.now(dt.timezone.utc),
-                    confidence=0.85,
-                    quality_flag=QualityFlag.VERIFIED,
-                    article_id=item.get("url"),
-                )
-                events.append(validate_news_event(ev))
+            events.extend(parse_alpha_vantage_news_payload(ticker, resp.json()))
         return events
+
+
+def parse_alpha_vantage_news_payload(
+    ticker: str,
+    payload: dict,
+    source: str = AlphaVantageNewsProvider.name,
+) -> list[NewsEvent]:
+    events: list[NewsEvent] = []
+    for item in payload.get("feed", []):
+        ts = pd.to_datetime(item.get("time_published"), format="%Y%m%dT%H%M%S", utc=True)
+        summary = item.get("summary") or item.get("title") or ""
+        ev = NewsEvent(
+            ticker=ticker,
+            timestamp_utc=ts.to_pydatetime(),
+            headline=item.get("title") or "Untitled",
+            content=summary,
+            language="en",
+            source=source,
+            ingestion_time_utc=dt.datetime.now(dt.timezone.utc),
+            confidence=0.85,
+            quality_flag=QualityFlag.VERIFIED,
+            article_id=item.get("url"),
+        )
+        events.append(validate_news_event(ev))
+    return events
 
 
 class GDELTNewsProvider:
@@ -140,41 +133,56 @@ class GDELTNewsProvider:
         events: list[NewsEvent] = []
         for ticker in tickers:
             query = f'"{ticker}" stock'
+            params: dict[str, str | int] = {
+                "query": query,
+                "mode": "artlist",
+                "format": "json",
+                "maxrecords": 75,
+                "startdatetime": start_utc.strftime("%Y%m%d%H%M%S"),
+                "enddatetime": end_utc.strftime("%Y%m%d%H%M%S"),
+            }
             resp = requests.get(
                 "https://api.gdeltproject.org/api/v2/doc/doc",
-                params={
-                    "query": query,
-                    "mode": "artlist",
-                    "format": "json",
-                    "maxrecords": 75,
-                    "startdatetime": start_utc.strftime("%Y%m%d%H%M%S"),
-                    "enddatetime": end_utc.strftime("%Y%m%d%H%M%S"),
-                },
+                params=params,
                 timeout=30,
             )
             resp.raise_for_status()
-            for item in resp.json().get("articles", []):
-                title = item.get("title") or "Untitled"
-                ev = NewsEvent(
-                    ticker=ticker,
-                    timestamp_utc=pd.to_datetime(item.get("seendate"), utc=True).to_pydatetime(),
-                    headline=title,
-                    content=item.get("sourcecountry") or title,
-                    language=item.get("language") or "en",
-                    source=self.name,
-                    ingestion_time_utc=dt.datetime.now(dt.timezone.utc),
-                    confidence=0.6,
-                    quality_flag=QualityFlag.ESTIMATED,
-                    article_id=item.get("url"),
-                )
-                events.append(validate_news_event(ev))
+            events.extend(parse_gdelt_doc_payload(ticker, resp.json()))
         return events
+
+
+def parse_gdelt_doc_payload(
+    ticker: str,
+    payload: dict,
+    source: str = GDELTNewsProvider.name,
+) -> list[NewsEvent]:
+    events: list[NewsEvent] = []
+    for item in payload.get("articles", []):
+        title = item.get("title") or "Untitled"
+        ev = NewsEvent(
+            ticker=ticker,
+            timestamp_utc=pd.to_datetime(item.get("seendate"), utc=True).to_pydatetime(),
+            headline=title,
+            content=item.get("sourcecountry") or title,
+            language=item.get("language") or "en",
+            source=source,
+            ingestion_time_utc=dt.datetime.now(dt.timezone.utc),
+            confidence=0.6,
+            quality_flag=QualityFlag.ESTIMATED,
+            article_id=item.get("url"),
+        )
+        events.append(validate_news_event(ev))
+    return events
 
 
 class NewsAggregator:
     def __init__(self, providers: list[NewsProvider], source_rank: dict[str, int] | None = None):
         self.providers = providers
-        self.source_rank = source_rank or {"paid_api": 3, "scraper": 2, "opensource_dataset": 1}
+        self.source_rank = source_rank or {
+            "alpha_vantage_news_sentiment": 4,
+            "gdelt_doc": 2,
+            "opensource_dataset": 1,
+        }
 
     def fetch_filtered(
         self,

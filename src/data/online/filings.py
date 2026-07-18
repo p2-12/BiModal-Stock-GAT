@@ -36,23 +36,7 @@ class SecEdgarFilingProvider:
             timeout=30,
         )
         resp.raise_for_status()
-        recent = resp.json().get("filings", {}).get("recent", {})
-        forms = recent.get("form", [])
-        dates = recent.get("filingDate", [])
-        accessions = recent.get("accessionNumber", [])
-        events = []
-        for form, filed, accession in zip(forms, dates, accessions, strict=False):
-            filed_at = pd.Timestamp(filed, tz="UTC").to_pydatetime()
-            if start_utc <= filed_at <= end_utc:
-                events.append(
-                    FilingEvent(
-                        ticker=ticker,
-                        form=str(form),
-                        filed_at=filed_at,
-                        accession_number=str(accession),
-                    )
-                )
-        return events
+        return parse_sec_submissions_payload(ticker, resp.json(), start_utc, end_utc)
 
     def _ticker_to_cik(self, ticker: str) -> int | None:
         resp = requests.get(
@@ -66,3 +50,28 @@ class SecEdgarFilingProvider:
             if str(row.get("ticker", "")).upper() == t:
                 return int(row["cik_str"])
         return None
+
+
+def parse_sec_submissions_payload(
+    ticker: str,
+    payload: dict,
+    start_utc: dt.datetime,
+    end_utc: dt.datetime,
+) -> list[FilingEvent]:
+    recent = payload.get("filings", {}).get("recent", {})
+    forms = recent.get("form", [])
+    dates = recent.get("filingDate", [])
+    accessions = recent.get("accessionNumber", [])
+    events = []
+    for form, filed, accession in zip(forms, dates, accessions, strict=False):
+        filed_at = pd.Timestamp(filed, tz="UTC").to_pydatetime()
+        if start_utc <= filed_at <= end_utc:
+            events.append(
+                FilingEvent(
+                    ticker=ticker,
+                    form=str(form),
+                    filed_at=filed_at,
+                    accession_number=str(accession),
+                )
+            )
+    return events

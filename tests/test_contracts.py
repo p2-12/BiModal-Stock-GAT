@@ -52,9 +52,9 @@ def test_embargo_splits_drop_boundary_windows():
     train, val, test = make_time_splits(60, dates=dates, embargo_days=3)
     assert max(train) < min(val)
     assert max(val) < min(test)
-    assert np.datetime64(dates[min(val)]) > np.datetime64(
-        dates[max(train)]
-    ) + np.timedelta64(3, "D")
+    assert np.datetime64(dates[min(val)]) > np.datetime64(dates[max(train)]) + np.timedelta64(
+        3, "D"
+    )
 
 
 def test_calendar_day_label_maps_to_first_available_trading_date(monkeypatch):

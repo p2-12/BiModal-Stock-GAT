@@ -49,9 +49,7 @@ with tab1:
     candidates = st.text_input("Candidate tickers", "NVDA, AMZN")
     if st.button("Run Portfolio Prediction"):
         pos_payload = [
-            {"ticker": t.strip().upper(), "shares": 0.0}
-            for t in positions.split(",")
-            if t.strip()
+            {"ticker": t.strip().upper(), "shares": 0.0} for t in positions.split(",") if t.strip()
         ]
         cand_payload = [t.strip().upper() for t in candidates.split(",") if t.strip()]
         resp = _post(
@@ -104,9 +102,7 @@ with tab2:
             st.warning("No nodes returned.")
         else:
             fig = go.Figure()
-            node_pos = {
-                r.id: (i, r.pred_return_30d) for i, r in enumerate(nodes.itertuples())
-            }
+            node_pos = {r.id: (i, r.pred_return_30d) for i, r in enumerate(nodes.itertuples())}
             for e in edges.itertuples():
                 x0, y0 = node_pos[e.source]
                 x1, y1 = node_pos[e.target]
@@ -151,7 +147,9 @@ with tab3:
         if metric_cols:
             st.line_chart(df[metric_cols].head(10))
     st.caption(
-        "Run training with `python -m src.pipeline.train --dataset artifacts/graph_dataset.pt`."
+        "Run training with `python -m src.pipeline.train --dataset artifacts/graph_dataset.pt "
+        "--output-dir artifacts/model_bundles/stooq_30d_v1_20260528`, then inspect the candidate "
+        "with `python -m src.pipeline.promote inspect --candidate-dir <bundle-dir>`."
     )
 
 with tab4:
@@ -159,11 +157,31 @@ with tab4:
     health = _get("/sources/health")
     st.json(health)
     mon = _get("/monitor/live")
+    st.caption(
+        "Persisted, network-free artifact monitor. Bootstrap thresholds are explicitly "
+        "uncalibrated; eligibility requests owner review and never launches training."
+    )
     st.json(mon.get("latest_ingestion_timestamps", {}))
-    st.line_chart(mon.get("confidence_trend", []))
-    st.metric("Prediction quality proxy", mon.get("quality_proxy", 0.0))
-    alerts = [a for a in mon.get("alerts", []) if a != "ok"]
+    decision = mon.get("decision") or {}
+    st.metric("Retraining state", decision.get("new_state", mon.get("status", "unavailable")))
+    st.write(decision.get("reason", "Run the monitoring CLI to create the first report."))
+    metrics = pd.DataFrame(mon.get("metrics", []))
+    if not metrics.empty:
+        st.dataframe(
+            metrics[
+                [
+                    "layer",
+                    "name",
+                    "value",
+                    "warning_threshold",
+                    "failure_threshold",
+                    "status",
+                ]
+            ]
+        )
+    alerts = mon.get("alerts", [])
     if alerts:
-        st.error("; ".join(alerts))
+        st.warning(f"{len(alerts)} active monitoring alert(s)")
+        st.json(alerts)
     else:
-        st.success("No freshness or missing-source alerts")
+        st.success("No active alerts in the persisted monitoring report")

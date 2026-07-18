@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.venv/
+.uv-cache/
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+
+# Generated data, models, and experiment state
+artifacts/
+mlruns/
+mlflow.db
+*.log
+
+# Packaging and editors
+build/
+dist/
+.DS_Store
+.idea/
+.vscode/

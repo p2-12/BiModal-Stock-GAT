@@ -87,15 +87,19 @@ def _stooq_symbol(ticker: str) -> str:
     return f"{ticker}.us"
 
 
-def _stooq_price_one(ticker, start, end, max_retries, base_sleep, jitter):
+def _stooq_price_one(ticker, start, end, max_retries, base_sleep, jitter, api_key=None):
     last_err = None
     d1 = pd.to_datetime(start).strftime("%Y%m%d")
     d2 = pd.to_datetime(end).strftime("%Y%m%d")
-    url = f"https://stooq.com/q/d/l/?s={_stooq_symbol(ticker)}&d1={d1}&d2={d2}&i=d"
+    params = {"s": _stooq_symbol(ticker), "d1": d1, "d2": d2, "i": "d"}
+    if api_key:
+        params["apikey"] = api_key
     for attempt in range(max_retries):
         try:
-            resp = requests.get(url, timeout=30)
+            resp = requests.get("https://stooq.com/q/d/l/", params=params, timeout=30)
             resp.raise_for_status()
+            if "Get your apikey" in resp.text:
+                raise RuntimeError("Stooq CSV download requires STOOQ_API_KEY")
             from io import StringIO
 
             df = pd.read_csv(StringIO(resp.text))
@@ -135,6 +139,7 @@ def download_prices(
     jitter=0.25,
     inter_batch_sleep=0.05,
     source="stooq",
+    stooq_api_key=None,
 ):
     """
     Historical daily downloader that preserves downstream expectations:
@@ -150,9 +155,11 @@ def download_prices(
       - auto_adjust is kept only for signature compatibility.
       - batching params are used only for pacing + cache grouping (not for a single bulk API call).
     """
+    _ = auto_adjust
     tickers = list(dict.fromkeys(tickers))
     if len(tickers) == 0:
         return pd.DataFrame()
+    stooq_api_key = stooq_api_key or os.getenv("STOOQ_API_KEY")
 
     # combined cache fast-path
     if cache_path is not None:
@@ -185,7 +192,13 @@ def download_prices(
 
             if source == "stooq":
                 df = _stooq_price_one(
-                    t, start, end, max_retries=max_retries, base_sleep=base_sleep, jitter=jitter
+                    t,
+                    start,
+                    end,
+                    max_retries=max_retries,
+                    base_sleep=base_sleep,
+                    jitter=jitter,
+                    api_key=stooq_api_key,
                 )
             elif source == "defeatbeta":
                 df = _defeatbeta_price_one(
@@ -403,7 +416,7 @@ def build_graph_arrays(
         valid = []
         label_dates = []
         for i in range(start_i, len(dates), stride):
-            target_date = pd.Timestamp(dates[i]) + pd.Timedelta(days=forecast_horizon_days)
+            target_date = pd.Timestamp(dates[i]) + pd.to_timedelta(forecast_horizon_days, unit="D")
             target_i = int(date_index.searchsorted(target_date, side="left"))
             if target_i < len(dates):
                 valid.append(i)
@@ -443,7 +456,7 @@ def build_graph_arrays(
             else:
                 target_i = int(
                     date_index.searchsorted(
-                        pd.Timestamp(dates[i]) + pd.Timedelta(days=forecast_horizon_days),
+                        pd.Timestamp(dates[i]) + pd.to_timedelta(forecast_horizon_days, unit="D"),
                         side="left",
                     )
                 )

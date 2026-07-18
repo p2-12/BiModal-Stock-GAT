@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import datetime as dt
-from io import StringIO
+import os
 import time
+from io import StringIO
 from typing import Iterable, Protocol
 
 import pandas as pd
@@ -43,46 +44,37 @@ class AlphaVantageDailyProvider:
             timeout=30,
         )
         resp.raise_for_status()
-        payload = resp.json()
-        rows = payload.get("Time Series (Daily)", {})
-        df = pd.DataFrame.from_dict(rows, orient="index").rename(
-            columns={
-                "1. open": "Open",
-                "2. high": "High",
-                "3. low": "Low",
-                "4. close": "Close",
-                "5. volume": "Volume",
-            }
+        return parse_alpha_vantage_daily_payload(
+            ticker, resp.json(), start_utc, end_utc, source=self.name
         )
-        if df.empty:
-            return []
-        df.index = pd.to_datetime(df.index)
-        df = df.sort_index()
-        start = pd.Timestamp(start_utc).tz_localize(None)
-        end = pd.Timestamp(end_utc).tz_localize(None)
-        df = df[(df.index >= start) & (df.index <= end)]
-        df = df.astype(float)
-        return _frame_to_bars(ticker, df, self.name, confidence=0.9)
 
 
 class StooqDailyProvider:
     name = "stooq_daily"
 
+    def __init__(self, api_key: str | None = None):
+        self.api_key = api_key or os.getenv("STOOQ_API_KEY")
+
     def fetch_bars(
         self, ticker: str, start_utc: dt.datetime, end_utc: dt.datetime
     ) -> list[OhlcvBar]:
         symbol = ticker.lower() if "." in ticker else f"{ticker.lower()}.us"
+        params = {
+            "s": symbol,
+            "d1": pd.Timestamp(start_utc).strftime("%Y%m%d"),
+            "d2": pd.Timestamp(end_utc).strftime("%Y%m%d"),
+            "i": "d",
+        }
+        if self.api_key:
+            params["apikey"] = self.api_key
         resp = requests.get(
             "https://stooq.com/q/d/l/",
-            params={
-                "s": symbol,
-                "d1": pd.Timestamp(start_utc).strftime("%Y%m%d"),
-                "d2": pd.Timestamp(end_utc).strftime("%Y%m%d"),
-                "i": "d",
-            },
+            params=params,
             timeout=30,
         )
         resp.raise_for_status()
+        if "Get your apikey" in resp.text:
+            raise RuntimeError("Stooq CSV download requires STOOQ_API_KEY")
         df = pd.read_csv(StringIO(resp.text))
         if df.empty or "Date" not in df.columns:
             return []
@@ -91,24 +83,52 @@ class StooqDailyProvider:
         return _frame_to_bars(ticker, df, self.name, confidence=0.8)
 
 
-def _frame_to_bars(ticker: str, df: pd.DataFrame, source: str, confidence: float):
-        events = []
-        for idx, row in df.iterrows():
-            bar = OhlcvBar(
-                ticker=ticker,
-                timestamp_utc=pd.Timestamp(idx).to_pydatetime(),
-                open=float(row["Open"]),
-                high=float(row["High"]),
-                low=float(row["Low"]),
-                close=float(row["Close"]),
-                volume=float(row["Volume"]),
-                source=source,
-                ingestion_time_utc=dt.datetime.now(dt.timezone.utc),
-                confidence=confidence,
-                quality_flag=QualityFlag.VERIFIED,
-            )
-            events.append(validate_ohlcv_bar(bar))
-        return events
+def parse_alpha_vantage_daily_payload(
+    ticker: str,
+    payload: dict,
+    start_utc: dt.datetime,
+    end_utc: dt.datetime,
+    source: str = AlphaVantageDailyProvider.name,
+) -> list[OhlcvBar]:
+    rows = payload.get("Time Series (Daily)", {})
+    df = pd.DataFrame.from_dict(rows, orient="index").rename(
+        columns={
+            "1. open": "Open",
+            "2. high": "High",
+            "3. low": "Low",
+            "4. close": "Close",
+            "5. volume": "Volume",
+        }
+    )
+    if df.empty:
+        return []
+    df.index = pd.to_datetime(df.index)
+    df = df.sort_index()
+    start = pd.Timestamp(start_utc).tz_localize(None)
+    end = pd.Timestamp(end_utc).tz_localize(None)
+    df = df[(df.index >= start) & (df.index <= end)]
+    df = df.astype(float)
+    return _frame_to_bars(ticker, df, source, confidence=0.9)
+
+
+def _frame_to_bars(ticker: str, df: pd.DataFrame, source: str, confidence: float) -> list[OhlcvBar]:
+    events: list[OhlcvBar] = []
+    for idx, row in df.iterrows():
+        bar = OhlcvBar(
+            ticker=ticker,
+            timestamp_utc=pd.Timestamp(idx).to_pydatetime(),
+            open=float(row["Open"]),
+            high=float(row["High"]),
+            low=float(row["Low"]),
+            close=float(row["Close"]),
+            volume=float(row["Volume"]),
+            source=source,
+            ingestion_time_utc=dt.datetime.now(dt.timezone.utc),
+            confidence=confidence,
+            quality_flag=QualityFlag.VERIFIED,
+        )
+        events.append(validate_ohlcv_bar(bar))
+    return events
 
 
 class MarketDataClient:

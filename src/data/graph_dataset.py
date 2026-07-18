@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -84,7 +85,7 @@ class GraphSnapshotDataset(Dataset):
         return data
 
 
-def load_graph_arrays(path: str) -> GraphArrays:
+def load_graph_arrays(path: str | Path) -> GraphArrays:
     npz = np.load(path, allow_pickle=True)
     label_dates = list(npz["label_dates"].tolist()) if "label_dates" in npz.files else None
     return GraphArrays(
@@ -98,8 +99,8 @@ def load_graph_arrays(path: str) -> GraphArrays:
     )
 
 
-def save_graph_arrays(path: str, arrays: GraphArrays) -> None:
-    payload = dict(
+def save_graph_arrays(path: str | Path, arrays: GraphArrays) -> None:
+    payload: dict[str, np.ndarray] = dict(
         price=arrays.price.astype(np.float32),
         text=arrays.text.astype(np.float32),
         mask=arrays.text_mask.astype(bool),
@@ -109,4 +110,5 @@ def save_graph_arrays(path: str, arrays: GraphArrays) -> None:
     )
     if arrays.label_dates is not None:
         payload["label_dates"] = np.array(arrays.label_dates, dtype=object)
-    np.savez_compressed(path, **payload)
+    # NumPy's overload treats arbitrary expanded keys as potentially `allow_pickle`.
+    np.savez_compressed(path, **payload)  # type: ignore[arg-type]

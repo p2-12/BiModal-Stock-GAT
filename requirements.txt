@@ -1,3 +1,4 @@
+# Compatibility list for legacy tooling only. pyproject.toml and uv.lock are authoritative.
 numpy
 pandas
 pyyaml
@@ -15,4 +16,6 @@ plotly
 requests
 mlflow
 pytest
+ruff
+vulture
 xgboost

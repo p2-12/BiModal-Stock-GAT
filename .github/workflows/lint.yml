@@ -1,14 +1,28 @@
-name: lint
+name: verify
+
 on: [push, pull_request]
+
 jobs:
   checks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v6
         with:
-          python-version: '3.10'
-      - run: pip install black ruff mypy
-      - run: black --check src app tests
-      - run: ruff check src app tests
-      - run: mypy src app
+          python-version-file: .python-version
+      - name: Install uv
+        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+        with:
+          version: "0.11.29"
+          enable-cache: true
+      - name: Sync locked environment
+        run: uv sync --locked --all-extras --dev
+      - name: Check formatting
+        run: uv run black --check src app tests
+      - name: Lint
+        run: uv run ruff check src app tests
+      - name: Type check
+        run: uv run mypy src app
+      - name: Test
+        run: uv run pytest
