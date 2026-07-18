@@ -37,7 +37,9 @@ FEATURE_COLS = [
 def compute_regime_features(market_df):
     m = market_df.copy().sort_index()
     cols = [c for c in ["Open", "High", "Low", "Close", "Volume"] if c in m.columns]
-    m = m[cols].replace([np.inf, -np.inf], np.nan).ffill().bfill()
+    if "Close" not in cols:
+        raise ValueError("market_df must contain Close")
+    m = m[cols].replace([np.inf, -np.inf], np.nan).dropna(subset=["Close"])
 
     close = m["Close"]
     r = np.log(close / close.shift(1))
@@ -77,7 +79,9 @@ def engineer_features(df, regime_df=None):
     df = df.copy().sort_index()
 
     cols = [c for c in ["Open", "High", "Low", "Close", "Volume"] if c in df.columns]
-    df = df[cols].replace([np.inf, -np.inf], np.nan).ffill().bfill()
+    if "Close" not in cols:
+        raise ValueError("price frame must contain Close")
+    df = df[cols].replace([np.inf, -np.inf], np.nan).dropna(subset=["Close"])
 
     close = df["Close"]
     high = df["High"] if "High" in df.columns else close

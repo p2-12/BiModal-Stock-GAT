@@ -6,6 +6,8 @@ import numpy as np
 import pandas as pd
 import requests
 
+from src.marketreason.data.sessions import label_session
+
 from .graph_dataset import GraphArrays
 from .news import (
     FinBERTEmbedder,
@@ -20,6 +22,15 @@ from .price_features import (
     engineer_features,
     future_log_return_curve,
 )
+
+OHLCV_COLUMNS = ["Open", "High", "Low", "Close", "Volume"]
+
+
+def _drop_incomplete_ohlcv(frame):
+    """Remove incomplete observations without deriving them from later sessions."""
+
+    clean = frame.replace([np.inf, -np.inf], np.nan)
+    return clean.dropna(subset=OHLCV_COLUMNS)
 
 
 def _cache_piece_path(cache_path, tag):
@@ -68,7 +79,7 @@ def _defeatbeta_price_one(ticker, start, end, max_retries, base_sleep, jitter):
             out = df[["report_date", "open", "high", "low", "close", "volume"]].rename(columns=ren)
             out = out.drop_duplicates(subset=["report_date"]).sort_values("report_date")
             out = out.set_index("report_date")
-            out = out.replace([np.inf, -np.inf], np.nan).ffill().bfill()
+            out = _drop_incomplete_ohlcv(out)
 
             return out
 
@@ -119,7 +130,7 @@ def _stooq_price_one(ticker, start, end, max_retries, base_sleep, jitter, api_ke
             out = df[["report_date", "Open", "High", "Low", "Close", "Volume"]]
             out = out.drop_duplicates(subset=["report_date"]).sort_values("report_date")
             out = out.set_index("report_date")
-            return out.replace([np.inf, -np.inf], np.nan).ffill().bfill()
+            return _drop_incomplete_ohlcv(out)
         except Exception as exc:  # noqa: PERF203
             last_err = exc
             sleep_s = base_sleep * (2**attempt) + random.random() * jitter
@@ -296,7 +307,7 @@ def _market_proxy_from_universe(per_ticker_frames):
         index=proxy_close.index,
     )
 
-    proxy = proxy.replace([np.inf, -np.inf], np.nan).ffill().bfill()
+    proxy = proxy.replace([np.inf, -np.inf], np.nan).dropna(subset=OHLCV_COLUMNS)
     return proxy
 
 
@@ -406,7 +417,7 @@ def build_graph_arrays(
     S = len(tickers_used)
     F = len(FEATURE_COLS)
 
-    date_index = pd.DatetimeIndex(dates)
+    date_index = pd.DatetimeIndex(dates).tz_localize(None).normalize()
     start_i = lookback
     if forecast_horizon_days is None:
         end_i = len(dates) - horizon
@@ -415,12 +426,15 @@ def build_graph_arrays(
     else:
         valid = []
         label_dates = []
+        label_positions = {}
         for i in range(start_i, len(dates), stride):
-            target_date = pd.Timestamp(dates[i]) + pd.to_timedelta(forecast_horizon_days, unit="D")
-            target_i = int(date_index.searchsorted(target_date, side="left"))
-            if target_i < len(dates):
-                valid.append(i)
-                label_dates.append(dates[target_i].strftime("%Y-%m-%d"))
+            target_session = label_session(dates[i], forecast_horizon_days)
+            target_i = int(date_index.get_indexer([target_session])[0])
+            if target_i < 0:
+                continue
+            valid.append(i)
+            label_positions[i] = target_i
+            label_dates.append(target_session.strftime("%Y-%m-%d"))
         idxs = valid
     if len(idxs) == 0:
         raise RuntimeError(
@@ -454,12 +468,7 @@ def build_graph_arrays(
             if forecast_horizon_days is None:
                 ret_arr[si, ti, :] = rcurve[i, :]
             else:
-                target_i = int(
-                    date_index.searchsorted(
-                        pd.Timestamp(dates[i]) + pd.to_timedelta(forecast_horizon_days, unit="D"),
-                        side="left",
-                    )
-                )
+                target_i = label_positions[i]
                 ret_arr[si, ti] = np.log(close.iloc[target_i] / close.iloc[i])
 
     # Optional news

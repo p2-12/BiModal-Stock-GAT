@@ -13,6 +13,7 @@ from torch_geometric.loader import DataLoader
 from src.config import load_config
 from src.data.artifact_manifest import ArtifactManifest
 from src.data.price_features import FEATURE_COLS
+from src.marketreason.data.sessions import XNYS_LABEL_RULE_V1
 from src.pipeline.common import build_model, current_git_commit, load_dataset
 from src.services.logging import get_logger, new_trace_id
 from src.train.baselines import run_tabular_baselines
@@ -236,7 +237,7 @@ def main():
             feature_schema_version=cfg.data.feature_schema_version,
             feature_names=list(FEATURE_COLS),
             lookback=cfg.data.lookback,
-            label_rule="first_trading_close_on_or_after_snapshot_plus_30_calendar_days",
+            label_rule=XNYS_LABEL_RULE_V1,
             forecast_horizon_days=cfg.data.forecast_horizon_days,
             topk=cfg.data.topk,
             corr_window=cfg.data.corr_window,

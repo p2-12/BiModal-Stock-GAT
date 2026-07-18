@@ -16,6 +16,11 @@ Package migration update, 2026-07-17: the canonical control-plane contracts and 
 now live under `src/marketreason/`. Legacy `src.retraining` paths are identity-preserving shims, so
 existing callers remain compatible while capability-by-capability migration proceeds.
 
+Causal-data update, 2026-07-17: runtime OHLCV and feature preparation no longer use backward fill.
+The 30-calendar-day label resolves through XNYS and requires the exact expected session in the
+dataset; a missing provider observation omits that snapshot instead of shifting the label forward.
+Explicit observation masks, completeness watermarks, and the gold feature snapshot remain open.
+
 ## Owner-approved scope
 
 - First-market scope: U.S. equities only.

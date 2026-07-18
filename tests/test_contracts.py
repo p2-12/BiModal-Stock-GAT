@@ -80,5 +80,5 @@ def test_calendar_day_label_maps_to_first_available_trading_date(monkeypatch):
     )
     first_snapshot = pd.Timestamp(arrays.dates[0])
     target = pd.Timestamp(arrays.label_dates[0])
-    assert target >= first_snapshot + pd.Timedelta(days=30)
+    assert target >= first_snapshot + pd.Timedelta(30, unit="D")
     assert arrays.future_ret.ndim == 2

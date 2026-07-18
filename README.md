@@ -100,8 +100,9 @@ Training writes a candidate bundle into the output directory:
 Direct `--publish-current`/`--current-dir` arguments are disabled by D-020. Training can only write a
 candidate directory; publication is a separate owner-approved operation.
 
-The default target is a 30-calendar-day return label using the first available trading
-close on or after the target date. Splits are chronological with a 30-day embargo.
+The default target is a 30-calendar-day return label using the first XNYS session on or after the
+target date. That exact session must be present in the dataset; a missing provider observation is
+not silently replaced with a later session. Splits are chronological with a 30-day embargo.
 
 ### 3) Re-training run (new cut date + benchmark gate)
 
