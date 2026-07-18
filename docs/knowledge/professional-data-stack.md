@@ -295,14 +295,15 @@ evidence-backed scorecard into this knowledge base before selecting a provider w
 
 ## Recommended implementation sequence
 
-Implementation update, 2026-07-17: runtime OHLCV/feature backward fill is removed and label dates
-resolve through XNYS with an exact-observation requirement. Explicit missingness masks and broader
-session-completeness watermarks remain open.
+Implementation update, 2026-07-17: runtime OHLCV/feature backward fill is removed, label dates
+resolve through XNYS with an exact-observation requirement, and a cutoff-aware session/listing grid
+now preserves explicit missing observations and contiguous completeness/label-maturity watermarks.
+Point-in-time active-universe derivation and gold persistence remain open.
 
 1. Freeze provider-agnostic Pydantic records and the Arrow/Pandera schemas; include identity and dual
    time before adding features.
-2. Finish exchange-session completeness and explicit missingness masks. Extend the implemented
-   leading-gap/holiday leakage tests before altering the provider.
+2. Connect the observation grid to point-in-time listing validity and gold persistence. Extend the
+   implemented leading-gap/holiday/cutoff tests before altering the provider.
 3. Build immutable raw-object and manifest writers; convert existing Stooq/Alpha Vantage/SEC/GDELT
    clients into fixtures behind the new adapter interface.
 4. Implement one price candidate and SEC EDGAR end to end into bronze/silver/gold Parquet; query it

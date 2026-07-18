@@ -16,7 +16,7 @@ preserving module migration may now begin.
 ## Current checkpoint
 
 **Phase RT / RT-2 and RT-3 foundation — in progress.** RT-0 is reproducible in one Python 3.12
-uv-locked environment: 32 tests, Black, Ruff, and mypy pass. RT-1 contracts are implemented for
+uv-locked environment: 35 tests, Black, Ruff, and mypy pass. RT-1 contracts are implemented for
 monitor metrics, alerts, eligibility decisions, gates, promotion reports, and aliases. A persisted
 network-free monitor now measures data integrity, KS feature drift, and graph turnover; repeated
 breaches may create owner-review eligibility but cannot launch training. The first canonical data
@@ -109,6 +109,9 @@ UI, and exit-criteria design lives in `docs/knowledge/retraining-loop.md`.
 - [x] RT-2 causal/session slice: remove every runtime `bfill()` from OHLCV ingestion and feature
   preparation; resolve labels through XNYS and require the exact expected session rather than
   advancing over missing provider data. Per-feature observation masks and gold snapshots remain.
+- [x] RT-2 completeness slice: expand cutoff-visible bars into an explicit XNYS listing/session
+  observation grid; reject ambiguous duplicates and compute contiguous-completeness plus 30-day
+  label-maturity watermarks. Point-in-time active-universe mappings and gold persistence remain.
 - [ ] RT-3: replace synthetic `/monitor/live` values and mean-only drift helpers with persisted data,
   feature, prediction, graph, delayed-performance, and operational metrics.
 - [x] RT-3 partial: remove the synthetic confidence series; persist immutable data-integrity, KS

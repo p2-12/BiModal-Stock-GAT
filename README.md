@@ -262,6 +262,10 @@ payloads, secret-redacted request manifests, stable issuer/listing IDs, effectiv
 times, and validated silver EOD Parquet with DuckDB point-in-time queries. Its rights class defaults
 to `unknown`; do not retain, display, redistribute, or train on news until D-017 is decided.
 
+`src/marketreason/data/observations.py` can expand cutoff-visible silver bars into an explicit XNYS
+session/listing grid. Missing bars remain marked missing—never imputed—and its typed report records
+the first completeness gap and latest snapshot whose label is causally mature.
+
 ### Local deployment
 
 Start everything (MLflow + API + UI + optional Postgres):

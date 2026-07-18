@@ -19,7 +19,12 @@ existing callers remain compatible while capability-by-capability migration proc
 Causal-data update, 2026-07-17: runtime OHLCV and feature preparation no longer use backward fill.
 The 30-calendar-day label resolves through XNYS and requires the exact expected session in the
 dataset; a missing provider observation omits that snapshot instead of shifting the label forward.
-Explicit observation masks, completeness watermarks, and the gold feature snapshot remain open.
+Per-feature model-input masks and the gold feature snapshot remain open.
+
+Completeness update, 2026-07-17: a cutoff-aware observation grid now marks every expected XNYS
+session/listing pair observed or missing and computes a contiguous completeness watermark plus the
+latest mature snapshot for the configured label horizon. Point-in-time active-universe derivation,
+gold Parquet persistence, and monitor wiring remain open.
 
 ## Owner-approved scope
 

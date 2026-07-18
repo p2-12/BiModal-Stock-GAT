@@ -1,5 +1,6 @@
 """Versioned Pydantic contracts shared across MarketReason capabilities."""
 
+from .data import EodCompletenessReport
 from .retraining import (
     AlertSeverity,
     ContractModel,
@@ -24,6 +25,7 @@ __all__ = [
     "AlertSeverity",
     "ContractModel",
     "DriftAlert",
+    "EodCompletenessReport",
     "EligibilityRule",
     "GateOutcome",
     "MetricDirection",

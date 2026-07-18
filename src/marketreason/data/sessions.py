@@ -52,3 +52,24 @@ def label_session(
             f"cannot resolve {calendar_name} session on or after {target_date.date()}"
         ) from exc
     return _session_date(session)
+
+
+def sessions_in_range(
+    start: str | pd.Timestamp,
+    end: str | pd.Timestamp,
+    *,
+    calendar_name: str = DEFAULT_MARKET_CALENDAR,
+) -> pd.DatetimeIndex:
+    """Return normalized exchange sessions inside an inclusive date range."""
+
+    start_date = _session_date(start)
+    end_date = _session_date(end)
+    if end_date < start_date:
+        raise MarketCalendarError("end must not precede start")
+    try:
+        sessions = _calendar(calendar_name).sessions_in_range(start_date, end_date)
+    except (ValueError, TypeError) as exc:
+        raise MarketCalendarError(
+            f"cannot resolve {calendar_name} sessions from {start_date.date()} to {end_date.date()}"
+        ) from exc
+    return pd.DatetimeIndex(sessions).tz_localize(None).normalize()

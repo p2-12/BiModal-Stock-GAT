@@ -6,11 +6,9 @@ import math
 from enum import Enum
 from typing import Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AwareDatetime, Field, field_validator, model_validator
 
-
-class ContractModel(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+from .base import ContractModel
 
 
 class MetricLayer(str, Enum):

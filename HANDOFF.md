@@ -3,7 +3,7 @@
 Updated: 2026-07-17
 Current phase: Phase RT / RT-2 and RT-3 foundation
 Checkpoint branch: `codex/reframe-foundation-checkpoint`, based on `bc4a947` from `main`
-Latest commit: `db4c184` (`Adopt MarketReason project identity`)
+Latest commit: `dd4190f` (`Enforce causal XNYS label sessions`)
 
 ## Mission and accepted boundary
 
@@ -105,16 +105,22 @@ under D-020.
   is missing instead of silently using a later close. Artifact manifests carry a versioned rule ID.
 - Tests cover leading missing prices, the July 4, 2025 XNYS holiday, and a missing expected July 7
   observation.
+- `src/marketreason/data/observations.py` now expands cutoff-visible silver-style bars into the full
+  expected XNYS session/listing cross product and leaves missing market values null with an explicit
+  `observed` flag. It rejects duplicate visible bars rather than selecting one implicitly.
+- `EodCompletenessReport` records expected/observed/missing counts, incomplete sessions, the last
+  session before the first gap, and the latest snapshot whose exact label session is mature. A later
+  complete session cannot hide an earlier gap.
 
 ## Verification evidence
 
 All commands ran from the repository root in the uv environment:
 
 ```text
-.venv/bin/pytest -q                         32 passed, 6 warnings
-.venv/bin/black --check src app tests       69 files unchanged
+.venv/bin/pytest -q                         35 passed, 6 warnings
+.venv/bin/black --check src app tests       73 files unchanged
 .venv/bin/ruff check src app tests          passed
-.venv/bin/mypy src app                      60 source files, no issues
+.venv/bin/mypy src app                      63 source files, no issues
 UV_CACHE_DIR=.uv-cache uv lock --check      229 packages resolved, lock current
 python3 .agents/skills/maintain-project-context/scripts/check_context.py --root .
                                                accepted=20, owner-input-needed=2, superseded=1
@@ -132,8 +138,9 @@ Docker CLI is not installed in this workspace.
 
 1. Ask the owner to select D-023. If approved, enable the build backend, editable installation,
    wheel/sdist checks, and canonical `marketreason.*` imports; do not let this pause RT-2/RT-3.
-2. Continue RT-2: add explicit per-listing/per-feature observation masks, XNYS EOD completeness and
-   label-maturity watermarks, and a gold snapshot derived from the silver bar contract.
+2. Continue RT-2: bind the observation grid to dated active/delisted security-master mappings,
+   persist it as a manifest-backed gold snapshot, and expose completeness/label watermarks to the
+   persisted monitor.
 3. Add dated provider-identifier/security-master mapping tables and corporate-action policy tests.
 4. Build the network-free free-source bakeoff harness and score preserved samples; do not add paid
    credentials or news training while D-017 is open.
@@ -166,6 +173,9 @@ Docker CLI is not installed in this workspace.
 - The legacy graph arrays remain a dense intersection across tickers and do not yet carry explicit
   observation masks. Removing `bfill()` prevents future leakage but does not finish missingness or
   active/delisted-universe modeling.
+- The new observation grid receives an explicit expected-listing set; it does not yet derive that
+  set from point-in-time listing validity. Passing today's survivors would reintroduce survivorship
+  bias, so do not use it for historical claims until the security-master slice is connected.
 - Current monitor eligibility covers data, feature, and graph evidence only. It lacks stored
   predictions, delayed realized performance, segments, source operations, and calibrated policy.
 - `retrain.py` still uses deprecated MLflow stages and one validation loss; do not use it to promote.
