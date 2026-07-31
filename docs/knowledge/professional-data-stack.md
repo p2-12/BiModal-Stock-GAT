@@ -18,8 +18,14 @@ RT-2 completion update, 2026-07-30: `marketreason.data.security_master` now sele
 record revisions, rejects ambiguous/overlapping mappings, preserves ticker reuse and symbol changes,
 and expands inclusive listing validity into the expected XNYS session universe.
 `marketreason.data.gold` materializes that universe with cutoff-visible raw EOD bars into
-deterministic Parquet, completeness evidence, and a hash-bearing manifest. Corporate-action
-ingestion, HTTPX adapter migration, and the provider bakeoff remain open.
+deterministic Parquet, completeness evidence, and a hash-bearing manifest.
+
+Provider-readiness update, 2026-07-30: D-024 adds secret-aware local settings and capability checks.
+Live fixture refresh is explicitly opt-in, checks configuration before HTTP, and uses a shared
+HTTPX/Tenacity timeout/retry/failure policy for Alpha Vantage price and SEC samples. A network-free
+bakeoff harness scores checked-in Alpha Vantage/Stooq responses but makes no provider recommendation.
+Live samples, terms review, a full provider bakeoff, corporate-action ingestion, and migration of all
+retained legacy clients remain open. News access remains blocked by D-017.
 
 ## Purpose and decision boundary
 
@@ -36,8 +42,11 @@ sample data, a contract, redistribution rights, and the intended use before purc
 ### Packages and persistence
 
 - `pandas` and `numpy` perform ingestion, alignment, feature construction, and tensor preparation.
-- `requests` makes synchronous Stooq, Alpha Vantage, SEC, and GDELT calls.
-- Retry, backoff, caching, provider priority, and failover are implemented locally.
+- Retained legacy clients use synchronous `requests`. Explicit live fixture refresh instead uses a
+  shared HTTPX/Tenacity policy with bounded retries and typed failures; full legacy migration remains
+  incomplete.
+- Provider substitution and stale fallback are forbidden in the gated live path. Existing local
+  caches remain explicit inputs rather than silently substituted live results.
 - Price caches use pandas pickle; graph arrays use NPZ with object loading; graph datasets and model
   bundles use PyTorch serialization. A later dataset pipeline already writes some Parquet output.
 - Hugging Face `datasets` supplies a historical stock-news dataset; Transformers supplies FinBERT.
@@ -304,18 +313,20 @@ Implementation update, 2026-07-30: runtime OHLCV/feature backward fill is remove
 resolve through XNYS with an exact-observation requirement, and a cutoff-aware session/listing grid
 preserves explicit missing observations and contiguous completeness/label-maturity watermarks.
 Point-in-time active-universe derivation and deterministic gold persistence are implemented with
-network-free fixtures.
+network-free fixtures. The offline response-fixture scorecard and gated price/SEC sample command are
+also implemented. No live scorecard has been run and no source has been selected.
 
 1. Freeze provider-agnostic Pydantic records and the Arrow/Pandera schemas; include identity and dual
    time before adding features.
 2. Extend the implemented point-in-time listing validity and gold-persistence slice only when a
    provider bakeoff supplies scored identity/correction evidence.
-3. Build immutable raw-object and manifest writers; convert existing Stooq/Alpha Vantage/SEC/GDELT
-   clients into fixtures behind the new adapter interface.
+3. Extend the shared HTTPX/Tenacity policy from the explicit Alpha Vantage/SEC fixture refresh into
+   remaining price/filing clients. Keep news clients disabled while D-017 is open.
 4. Implement one price candidate and SEC EDGAR end to end into bronze/silver/gold Parquet; query it
    through DuckDB and expose provenance in the web app.
-5. Run the provider bakeoff. Ask the owner to approve source portfolio, business-use budget, storage,
-   and redistribution/training constraints.
+5. Run bounded live price/SEC samples only after their configuration doctors pass, then complete the
+   provider scorecard and terms review. Ask the owner to approve source portfolio, business-use
+   budget, storage, and redistribution/training constraints.
 6. Add fundamentals and news only after stable security identity and licensing fields exist.
 7. Add Dagster after the vertical slice's schemas and partitions settle. Benchmark Polars only on
    a measured bottleneck. Revisit Feast only if online feature serving becomes necessary.

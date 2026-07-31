@@ -16,7 +16,8 @@ tradeoffs, but must not convert a proposal into a decision without explicit owne
 Owner selections recorded on 2026-07-17 are shown in bold and marked `accepted`. D-017 was
 intentionally left unresolved and remains `owner-input-needed`. D-022 supersedes the temporary
 project label in D-006. On 2026-07-30 the owner approved the RT-2 implementation plan, including
-`uv_build` as the package backend in D-023.
+`uv_build` as the package backend in D-023, then approved the local-first configuration and
+connection lifecycle in D-024.
 
 | ID | Decision | Recommendation | Alternatives | Status |
 | --- | --- | --- | --- | --- |
@@ -43,6 +44,7 @@ project label in D-006. On 2026-07-30 the owner approved the RT-2 implementation
 | D-021 | Python runtime baseline | **Move the locked environment, CI, and containers to Python 3.12 with current mutually compatible package versions and preserve compatibility through the lock file and verification suite** | Retain Python 3.10; use Python 3.11 first | accepted |
 | D-022 | Durable project/package identity | **Use `MarketReason` as the project name and `marketreason` as the distribution/import package** | Market Evidence Lab; Market Expert Mesh; retain the temporary label | accepted |
 | D-023 | Python build backend | **Use `uv_build` for the pure-Python `marketreason` distribution and revisit if native extensions or custom build hooks become necessary** | Hatchling for flexible build hooks; Setuptools for the broadest legacy ecosystem | accepted |
+| D-024 | Configuration and connection lifecycle | **Run locally with optional Docker; use ignored `.env.local` plus environment overrides and capability gates before live connections** | Shell-only local configuration; shared/remote deployment now | accepted |
 
 ## Detailed decision records
 
@@ -536,6 +538,39 @@ preserved, the approval-evidence field says so explicitly.
   layout the selected backend cannot express cleanly.
 - History: Proposed on 2026-07-17; accepted by explicit owner implementation direction on
   2026-07-30.
+
+### D-024: Configuration and connection lifecycle
+
+- Status: accepted
+- Date: 2026-07-30
+- Owner statement: The owner selected “Local + Docker (Recommended)” for the next two phases and
+  then said “PLEASE IMPLEMENT THIS PLAN” for the configuration-gated continuation.
+- Context: RT-3 and provider evaluation need a clear point at which local files, provider
+  credentials, service endpoints, and later deployment secrets become required without blocking
+  network-free engineering.
+- Decision: Run the next phases on a local workstation with optional local Docker. Load an ignored
+  `.env.local` when present, let process environment variables override it, keep local
+  SQLite/MLflow and artifact paths as defaults, and require typed capability checks plus an explicit
+  live action before provider access. Defer remote secret stores and shared-service authentication
+  until a shared deployment is approved.
+- Rationale: Offline-first capability gates allow deterministic contract, fixture, monitoring, and
+  challenger work to proceed without credentials while making the first required external setup
+  explicit and testable.
+- Alternatives: Require shell-exported variables only; design shared/cloud secret storage,
+  authenticated services, and remote CI environments immediately.
+- Consequences: `.env.local` is never committed; CI remains credential-free and network-free;
+  missing live configuration fails before HTTP; optional Obsidian configuration is not a repository
+  blocker; Postgres is opt-in; provider purchases, news rights, API model selection, and remote
+  deployment still require their governing owner decisions.
+- Evidence: The owner-approved “Configuration-Gated Continuation: RT-3 and Provider Readiness”
+  implementation plan, `README.md`, and `docs/runbooks/configuration.md`.
+- Implementation evidence: `marketreason.config` provides typed secret-aware settings and
+  capability reports; `src.pipeline.config_doctor` reports exact readiness without values; live
+  provider commands require explicit permission; Docker metadata is opt-in; offline configuration,
+  provider, and secret-redaction tests pass.
+- Revisit when: MarketReason moves to a shared/remote environment, introduces a managed secret
+  store, exposes services beyond the local workstation, or adopts a deployment platform.
+- History: Accepted and implemented on 2026-07-30.
 
 ## Decision record template
 

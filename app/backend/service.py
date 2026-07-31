@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 import json
-import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +10,7 @@ import numpy as np
 import pandas as pd
 import torch
 
+from marketreason.config import MarketReasonSettings
 from marketreason.retraining.monitor import MonitoringError, load_monitoring_report
 from src.config import load_config
 from src.data.artifact_manifest import ArtifactManifest
@@ -39,6 +39,10 @@ class AppSettings:
     provider_cache_dir: str = "artifacts/provider_cache"
     mlflow_tracking_uri: str = "sqlite:///mlflow.db"
     model_required: bool = True
+    runtime_settings: MarketReasonSettings = field(
+        default_factory=MarketReasonSettings,
+        repr=False,
+    )
 
 
 class AppService:
@@ -189,20 +193,30 @@ class AppService:
         provider_cache = Path(self.settings.provider_cache_dir)
         cache_files = list(provider_cache.glob("*")) if provider_cache.exists() else []
         newest_cache_mtime = max((p.stat().st_mtime for p in cache_files), default=0)
+        runtime = self.settings.runtime_settings
+        stooq_configured = bool(
+            runtime.stooq_api_key and runtime.stooq_api_key.get_secret_value().strip()
+        )
+        alpha_configured = bool(
+            runtime.alpha_vantage_api_key
+            and runtime.alpha_vantage_api_key.get_secret_value().strip()
+        )
         return {
             "price_training": {
                 "provider": self.cfg.data.price_source,
                 "status": "configured",
-                "stooq_api_key_configured": bool(os.getenv("STOOQ_API_KEY")),
+                "stooq_api_key_configured": stooq_configured,
             },
             "price_serving": {
                 "provider": "alpha_vantage_time_series_daily",
-                "api_key_configured": bool(os.getenv("ALPHA_VANTAGE_API_KEY")),
+                "api_key_configured": alpha_configured,
             },
             "news": {
-                "providers": ["alpha_vantage_news_sentiment", "sec_edgar", "gdelt"],
-                "alpha_vantage_api_key_configured": bool(os.getenv("ALPHA_VANTAGE_API_KEY")),
-                "sec_user_agent_configured": bool(os.getenv("SEC_USER_AGENT")),
+                "status": "blocked_by_decision",
+                "decision_id": "D-017",
+                "providers": [],
+                "alpha_vantage_api_key_configured": alpha_configured,
+                "sec_user_agent_configured": bool(runtime.sec_user_agent),
             },
             "artifacts": {
                 "graph_arrays_exists": dataset_file.exists(),

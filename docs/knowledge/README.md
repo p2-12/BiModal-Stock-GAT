@@ -16,6 +16,7 @@ This directory contains durable, source-linked context for the project. Keep ope
   Obsidian freshness controls.
 - `../proposed-architecture.md` — the accepted staged direction and attention research hypothesis.
 - `../runbooks/decision-governance.md` — proposal, approval, implementation, and mirror workflow.
+- `../runbooks/configuration.md` — local-first settings and exact external-connection checkpoints.
 - `../cleanup-plan.md` — how to reach a fresh tree without losing current work.
 
 ## Knowledge maintenance rules

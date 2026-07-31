@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 import requests
 
+from marketreason.config import MarketReasonSettings
 from marketreason.data.sessions import label_session
 
 from .graph_dataset import GraphArrays
@@ -151,6 +152,7 @@ def download_prices(
     inter_batch_sleep=0.05,
     source="stooq",
     stooq_api_key=None,
+    allow_network=False,
 ):
     """
     Historical daily downloader that preserves downstream expectations:
@@ -170,7 +172,10 @@ def download_prices(
     tickers = list(dict.fromkeys(tickers))
     if len(tickers) == 0:
         return pd.DataFrame()
-    stooq_api_key = stooq_api_key or os.getenv("STOOQ_API_KEY")
+    configured_stooq_key = MarketReasonSettings().stooq_api_key
+    stooq_api_key = stooq_api_key or (
+        configured_stooq_key.get_secret_value() if configured_stooq_key is not None else None
+    )
 
     # combined cache fast-path
     if cache_path is not None:
@@ -201,6 +206,11 @@ def download_prices(
                 except FileNotFoundError:
                     pass
 
+            if not allow_network:
+                raise RuntimeError(
+                    "price cache is incomplete and network access is disabled; "
+                    "rerun the explicit pipeline command with --live"
+                )
             if source == "stooq":
                 df = _stooq_price_one(
                     t,
@@ -312,7 +322,13 @@ def _market_proxy_from_universe(per_ticker_frames):
 
 
 def build_aligned_feature_panel(
-    tickers, start, end, cache_prices=None, price_source="stooq", market_proxy_ticker="SPY"
+    tickers,
+    start,
+    end,
+    cache_prices=None,
+    price_source="stooq",
+    market_proxy_ticker="SPY",
+    allow_network=False,
 ):
     download_tickers = list(dict.fromkeys([*tickers, market_proxy_ticker]))
     raw = download_prices(
@@ -322,6 +338,7 @@ def build_aligned_feature_panel(
         cache_path=cache_prices,
         auto_adjust=True,
         source=price_source,
+        allow_network=allow_network,
     )
     per = to_per_ticker_frames(raw, tickers)
 
@@ -388,6 +405,7 @@ def build_graph_arrays(
     max_text_length=256,
     price_source="stooq",
     market_proxy_ticker="SPY",
+    allow_network=False,
 ):
     """
     Create arrays for dynamic-graph snapshots aligned by date.
@@ -400,6 +418,10 @@ def build_graph_arrays(
       - dates:      list[str]
       - tickers:    list[str] (may be reduced only if some tickers truly have no usable data)
     """
+    if use_text:
+        raise RuntimeError(
+            "news ingestion and embedding are disabled while D-017 remains unresolved"
+        )
     dates, feats = build_aligned_feature_panel(
         tickers,
         start,
@@ -407,6 +429,7 @@ def build_graph_arrays(
         cache_prices=cache_prices,
         price_source=price_source,
         market_proxy_ticker=market_proxy_ticker,
+        allow_network=allow_network,
     )
 
     # Use only tickers that actually produced features

@@ -1,32 +1,25 @@
 from __future__ import annotations
 
-import os
-
 from fastapi import FastAPI, HTTPException
 
 from app.backend.schemas import GraphSnapshotRequest, PortfolioPredictRequest, PredictRequest
 from app.backend.service import AppService, AppSettings, ModelBundleError
+from marketreason.config import MarketReasonSettings
 
-
-def _env_bool(name: str, default: bool) -> bool:
-    raw = os.getenv(name)
-    if raw is None:
-        return default
-    return raw.strip().lower() in {"1", "true", "yes", "on"}
-
-
+runtime_settings = MarketReasonSettings()
 settings = AppSettings(
-    dataset_path=os.getenv("GRAPH_ARRAYS_PATH", "artifacts/graph_arrays.npz"),
-    config_dir=os.getenv("CONFIG_DIR", "configs"),
-    model_path=os.getenv("MODEL_PATH", "artifacts/model.pt"),
-    scaler_path=os.getenv("SCALER_PATH", "artifacts/scaler.json"),
-    calibration_path=os.getenv("CALIBRATION_PATH", "artifacts/calibration.json"),
-    manifest_path=os.getenv("MANIFEST_PATH", "artifacts/artifact_manifest.json"),
-    bundle_pointer_path=os.getenv("BUNDLE_POINTER_PATH", "artifacts/current_bundle.json"),
-    monitor_report_path=os.getenv("MONITOR_REPORT_PATH", "artifacts/monitoring/latest.json"),
-    provider_cache_dir=os.getenv("PROVIDER_CACHE_DIR", "artifacts/provider_cache"),
-    mlflow_tracking_uri=os.getenv("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db"),
-    model_required=_env_bool("MODEL_REQUIRED", True),
+    dataset_path=str(runtime_settings.graph_arrays_path),
+    config_dir=str(runtime_settings.config_dir),
+    model_path=str(runtime_settings.model_path),
+    scaler_path=str(runtime_settings.scaler_path),
+    calibration_path=str(runtime_settings.calibration_path),
+    manifest_path=str(runtime_settings.manifest_path),
+    bundle_pointer_path=str(runtime_settings.bundle_pointer_path),
+    monitor_report_path=str(runtime_settings.monitor_report_path),
+    provider_cache_dir=str(runtime_settings.provider_cache_dir),
+    mlflow_tracking_uri=runtime_settings.mlflow_tracking_uri,
+    model_required=runtime_settings.model_required,
+    runtime_settings=runtime_settings,
 )
 svc = AppService(settings)
 app = FastAPI(title="MarketReason API")

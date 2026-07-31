@@ -6,6 +6,8 @@ from dataclasses import dataclass
 import pandas as pd
 import requests
 
+from marketreason.config import ConfigurationError
+
 
 @dataclass(frozen=True)
 class FilingEvent:
@@ -26,7 +28,7 @@ class SecEdgarFilingProvider:
         self, ticker: str, start_utc: dt.datetime, end_utc: dt.datetime
     ) -> list[FilingEvent]:
         if not self.user_agent:
-            return []
+            raise ConfigurationError("sec-edgar is not configured; missing SEC_USER_AGENT")
         cik = self._ticker_to_cik(ticker)
         if cik is None:
             return []

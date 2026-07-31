@@ -1,8 +1,8 @@
 # Retrain Runbook
 
-Status: the D-020 publication boundary and persisted data/feature/graph monitoring foundation are
-implemented. Challenger execution, multi-metric evaluation behavior, MLflow alias transactions, and
-rollback automation are not yet implemented.
+Status: the D-020 publication boundary and persisted data/feature/graph/prediction/performance/
+operations monitoring foundation are implemented. Challenger execution, multi-metric challenger
+evaluation, MLflow alias transactions, and rollback automation are not yet implemented.
 
 See `docs/knowledge/retraining-loop.md` for the approved U.S. EOD design, metric layers, state
 machine, validation gates, and Phase RT exit criteria.
@@ -32,6 +32,25 @@ machine, validation gates, and Phase RT exit criteria.
    gold coverage may enter `eligible`, and the owner must still decide whether to launch a
    challenger.
 
+### Champion prediction and matured-outcome procedure
+
+1. Persist champion outputs with `uv run python -m src.pipeline.record_predictions --predictions
+   <predictions.jsonl> --gold-manifest <gold/manifest.json> --output-root artifacts`. One batch must
+   use one verified champion bundle/version and a complete gold origin.
+2. When the 30-calendar-day horizon has elapsed, run `uv run python -m
+   src.pipeline.join_prediction_outcomes --prediction-manifest <predictions/manifest.json>
+   --gold-manifest <later-gold/manifest.json> --output-root artifacts`.
+3. The join requires the exact first XNYS session on or after each target date. Missing observations
+   are counted as exclusions; never substitute a later close or impute a future value.
+4. Pass `--prediction-manifest` and, when available, `--outcome-manifest` to
+   `src.pipeline.monitor`. Review prediction/gold/champion lineage, confidence drift, coverage,
+   realized direction/MAE/ECE, populated segments, p95 latency, failures, and bundle integrity.
+5. Any lineage, inference, or bundle-integrity failure quarantines the report. Do not launch a
+   challenger from quarantined evidence.
+6. `src.pipeline.calibrate_monitoring` can derive a threshold candidate only from enough
+   integrity-verified, non-quarantined stable reports and elapsed horizon blocks. Its output is
+   always unapproved. Review it against full historical evidence before changing policy.
+
 ## Implemented D-020 safety slice
 
 1. Run `uv run python -m src.pipeline.promote inspect --candidate-dir <candidate>` to verify all required
@@ -49,6 +68,10 @@ machine, validation gates, and Phase RT exit criteria.
 This local approval file is not yet authenticated or signed. Keep the file under ignored artifacts,
 and do not treat possession of a writable file as proof of owner identity. A trusted approval surface
 and registry-alias transaction remain RT-5 work.
+
+Provider credentials are not required for any procedure above when manifests and fixtures already
+exist locally. See `docs/runbooks/configuration.md` before deliberately refreshing live price/SEC
+samples; news remains blocked by D-017.
 
 ## Current manual baseline procedure
 

@@ -10,10 +10,12 @@ services:
 
   db:
     image: postgres:16
+    profiles:
+      - metadata
     environment:
-      POSTGRES_USER: mlflow
-      POSTGRES_PASSWORD: mlflow
-      POSTGRES_DB: mlflow
+      POSTGRES_USER: ${POSTGRES_USER:-}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_DB: ${POSTGRES_DB:-}
     ports:
       - "5432:5432"
 
@@ -24,7 +26,14 @@ services:
     command: uvicorn app.backend.main:app --host 0.0.0.0 --port 8000
     environment:
       MLFLOW_TRACKING_URI: http://mlflow:5000
-      GRAPH_ARRAYS_PATH: /workspace/artifacts/graph_arrays.npz
+      GRAPH_ARRAYS_PATH: ${GRAPH_ARRAYS_PATH:-/workspace/artifacts/graph_arrays.npz}
+      BUNDLE_POINTER_PATH: ${BUNDLE_POINTER_PATH:-/workspace/artifacts/current_bundle.json}
+      MONITOR_REPORT_PATH: ${MONITOR_REPORT_PATH:-/workspace/artifacts/monitoring/latest.json}
+      GOLD_MANIFEST_PATH: ${GOLD_MANIFEST_PATH:-/workspace/artifacts/datasets/gold/latest/manifest.json}
+      MODEL_REQUIRED: ${MODEL_REQUIRED:-true}
+      ALPHA_VANTAGE_API_KEY: ${ALPHA_VANTAGE_API_KEY:-}
+      STOOQ_API_KEY: ${STOOQ_API_KEY:-}
+      SEC_USER_AGENT: ${SEC_USER_AGENT:-}
     volumes:
       - ./:/workspace
       - /workspace/.venv

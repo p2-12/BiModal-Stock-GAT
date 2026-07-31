@@ -1,16 +1,15 @@
 # EOD Monitoring and Retraining Control Loop
 
 Last researched: 2026-07-17
-Status: pre-implementation specification
+Status: RT-0 through RT-3 implemented at the offline foundation level
 
 Implementation update, 2026-07-17: RT-0 and RT-1 are complete at the foundation level. The Python
 3.12 uv lock passes 27 tests, formatting, lint, and typing. Training rejects direct publication; the
 promotion boundary hashes the complete candidate, requires candidate-specific owner approval,
 rejects stale champion state, atomically writes the serving pointer, and verifies it in the API.
 The first persisted monitor measures data integrity, per-feature two-sample KS distance, and graph
-edge turnover, carries alert persistence, and creates idempotent eligibility decisions. Prediction,
-delayed-performance, segment, and operations metrics; challenger behavior; MLflow alias
-transactions; rollback; and trusted approval authentication remain pending.
+edge turnover, carries alert persistence, and creates idempotent eligibility decisions. Challenger
+behavior, MLflow alias transactions, rollback, and trusted approval authentication remain pending.
 
 Package migration update, 2026-07-17: the canonical control-plane contracts and persisted monitor
 now live under `src/marketreason/`. Legacy `src.retraining` paths are identity-preserving shims, so
@@ -28,6 +27,13 @@ and writes deterministic gold Parquet plus contiguous completeness and label-mat
 The persisted monitor records this reference, quarantines incomplete/mismatched canonical inputs,
 and prohibits eligibility in explicit legacy graph-only mode.
 
+RT-3 update, 2026-07-30: immutable champion-prediction batches carry probability, coverage,
+segment, latency, bundle, and gold-snapshot lineage. Matured outcomes join only the exact first XNYS
+session on or after the 30-calendar-day target and count unavailable labels without substitution.
+The persisted monitor now reports prediction drift, coverage, realized direction/MAE/ECE, populated
+segments, and operational integrity. Historical stable reports can produce an explicitly unapproved
+threshold candidate; fixture evidence does not establish production-calibrated thresholds.
+
 ## Owner-approved scope
 
 - First-market scope: U.S. equities only.
@@ -40,8 +46,9 @@ network-free retraining foundation built from versioned fixtures.
 
 ## Current repository behavior
 
-The repository already has dataset-building, training, evaluation, MLflow, model-bundle, API, and UI
-pieces. It does **not** yet have a retraining control loop:
+The repository has dataset-building, training, evaluation, MLflow, model-bundle, API, UI, and the
+offline monitoring half of the retraining control loop. Challenger composition and registry
+transactions remain incomplete:
 
 1. `retrain.py` requires an already-trained candidate; it does not ingest, validate, train, or run
    walk-forward evaluation.
@@ -53,12 +60,15 @@ pieces. It does **not** yet have a retraining control loop:
 5. At audit time, `train --publish-current` copied a candidate bundle into the serving location
    before an independent promotion gate. It is now disabled; candidate creation and deployment are
    separate.
-6. Current drift helpers compare means only; they are not distribution or concept-drift assessments.
-7. `/monitor/live` now reads a validated persisted report; it returns `unavailable` rather than
-   synthetic values when no report exists. The current report still lacks prediction, realized-
-   performance, segment, and operational metrics.
-8. There is no reference window, delayed-label join, alert persistence, cooldown, immutable drift
-   decision, shadow evaluation, or rollback exercise.
+6. `/monitor/live` reads a validated persisted report and returns `unavailable` rather than
+   synthetic values when no report exists. Data, feature-distribution, graph, prediction,
+   exact-session realized-performance, segment, and operational metrics are available from
+   manifest-backed evidence.
+7. Reference/current windows, alert persistence, immutable eligibility decisions, and delayed-label
+   joins are implemented. Cooldown policy, shadow challenger evaluation, and rollback drills remain
+   open.
+8. Threshold-calibration logic is fixture-tested but deliberately cannot approve policy. Real
+   calibration awaits sufficient history from an owner-approved provider.
 
 Relevant code: `src/marketreason/contracts/retraining.py`,
 `src/marketreason/retraining/monitor.py`, `src/pipeline/retrain.py`, `src/pipeline/train.py`,
@@ -244,11 +254,13 @@ Until authentication exists, promotion remains a CLI/manual registry action and 
 
 ## First implementation milestone
 
-1. **RT-0 Baseline:** lock the environment, run existing tests, reproduce one training bundle, and
+1. **RT-0 Baseline (complete):** lock the environment, run existing tests, reproduce one training bundle, and
    document failures without changing behavior.
-2. **RT-1 Contracts:** add monitoring, metric, alert, decision, gate, promotion, and alias contracts.
-3. **RT-2 Reproducible data:** version U.S. EOD datasets/windows and remove causal backward fill.
-4. **RT-3 Real monitoring:** replace synthetic output and mean-only helpers with persisted metrics.
+2. **RT-1 Contracts (complete):** add monitoring, metric, alert, decision, gate, promotion, and alias contracts.
+3. **RT-2 Reproducible data (complete):** version U.S. EOD datasets/windows and remove causal backward fill.
+4. **RT-3 Real monitoring (complete at the offline foundation level):** replace synthetic output
+   and mean-only helpers with persisted manifest-backed metrics. Production threshold calibration
+   remains evidence-gated.
 5. **RT-4 Challenger:** compose build -> train -> evaluate -> report without publishing candidates.
 6. **RT-5 Promotion:** use aliases/tags, multi-gate comparison, owner approval, atomic publish,
    smoke test, and rollback.

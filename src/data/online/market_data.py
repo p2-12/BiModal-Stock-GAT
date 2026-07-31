@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import datetime as dt
-import os
 import time
 from io import StringIO
 from typing import Iterable, Protocol
 
 import pandas as pd
 import requests
+
+from marketreason.config import ConfigurationError, MarketReasonSettings
 
 from ..contracts.schemas import OhlcvBar, QualityFlag
 from ..contracts.validation import validate_ohlcv_bar
@@ -32,7 +33,9 @@ class AlphaVantageDailyProvider:
         self, ticker: str, start_utc: dt.datetime, end_utc: dt.datetime
     ) -> list[OhlcvBar]:
         if not self.api_key:
-            return []
+            raise ConfigurationError(
+                "alpha-vantage-prices is not configured; missing ALPHA_VANTAGE_API_KEY"
+            )
         resp = requests.get(
             "https://www.alphavantage.co/query",
             params={
@@ -53,7 +56,10 @@ class StooqDailyProvider:
     name = "stooq_daily"
 
     def __init__(self, api_key: str | None = None):
-        self.api_key = api_key or os.getenv("STOOQ_API_KEY")
+        configured = MarketReasonSettings().stooq_api_key
+        self.api_key = api_key or (
+            configured.get_secret_value() if configured is not None else None
+        )
 
     def fetch_bars(
         self, ticker: str, start_utc: dt.datetime, end_utc: dt.datetime

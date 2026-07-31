@@ -25,6 +25,7 @@ from marketreason.contracts.retraining import (
     TimeWindow,
 )
 from marketreason.data.features import PRICE_FEATURE_NAMES
+from marketreason.retraining.predictions import LoadedOutcomeBatch, LoadedPredictionBatch
 
 
 class GraphArrayView(Protocol):
@@ -129,6 +130,301 @@ def _previous_alerts(report: MonitoringReport | None) -> dict[str, DriftAlert]:
     return {alert.metric_name: alert for alert in report.alerts}
 
 
+def _monitor_metric(
+    *,
+    report_seed: str,
+    name: str,
+    layer: MetricLayer,
+    entity_scope: str,
+    reference_window: TimeWindow,
+    current_window: TimeWindow,
+    value: float,
+    warning: float,
+    failure: float,
+    direction: MetricDirection,
+    dataset_version: str,
+    computed_at: datetime,
+    reason: str,
+    model_version: str | None,
+    sufficient: bool = True,
+) -> MonitorMetric:
+    return MonitorMetric(
+        metric_id=_metric_id(report_seed, name),
+        name=name,
+        layer=layer,
+        entity_scope=entity_scope,
+        reference_window=reference_window,
+        current_window=current_window,
+        value=value,
+        warning_threshold=warning,
+        failure_threshold=failure,
+        direction=direction,
+        status=(
+            _status(value, warning, failure, direction)
+            if sufficient
+            else MetricStatus.INSUFFICIENT_DATA
+        ),
+        reasons=[reason],
+        dataset_version=dataset_version,
+        model_version=model_version,
+        computed_at_utc=computed_at,
+    )
+
+
+def _prediction_rows_for_window(
+    batch: LoadedPredictionBatch,
+    window: TimeWindow,
+):
+    start = window.start_at_utc.date()
+    end = window.end_at_utc.date()
+    return [record for record in batch.records if start <= record.snapshot_session <= end]
+
+
+def _outcome_rows_for_window(batch: LoadedOutcomeBatch, window: TimeWindow):
+    start = window.start_at_utc.date()
+    end = window.end_at_utc.date()
+    return [record for record in batch.records if start <= record.snapshot_session <= end]
+
+
+def _expected_calibration_error(confidence: np.ndarray, correct: np.ndarray) -> float:
+    if confidence.size == 0:
+        return 0.0
+    edges = np.linspace(0.0, 1.0, 6)
+    error = 0.0
+    for index in range(len(edges) - 1):
+        lower = edges[index]
+        upper = edges[index + 1]
+        mask = (confidence >= lower) & (
+            confidence <= upper if index == len(edges) - 2 else confidence < upper
+        )
+        if not np.any(mask):
+            continue
+        error += float(mask.mean()) * abs(
+            float(confidence[mask].mean()) - float(correct[mask].mean())
+        )
+    return error
+
+
+def _prediction_monitor_metrics(
+    *,
+    report_seed: str,
+    prediction_batch: LoadedPredictionBatch,
+    outcome_batch: LoadedOutcomeBatch | None,
+    reference_window: TimeWindow,
+    current_window: TimeWindow,
+    policy: MonitoringPolicy,
+    dataset_version: str,
+    computed_at: datetime,
+) -> list[MonitorMetric]:
+    reference = _prediction_rows_for_window(prediction_batch, reference_window)
+    current = _prediction_rows_for_window(prediction_batch, current_window)
+    model_version = prediction_batch.reference.model_version
+    enough_predictions = bool(reference) and bool(current)
+    reference_confidence = np.asarray([record.confidence for record in reference], dtype=float)
+    current_confidence = np.asarray([record.confidence for record in current], dtype=float)
+    confidence_ks = (
+        _ks_statistic(reference_confidence, current_confidence) if enough_predictions else 0.0
+    )
+    current_count = len(current)
+    coverage = (
+        sum(not record.abstained for record in current) / current_count if current_count else 0.0
+    )
+    success_ratio = (
+        sum(record.operation_succeeded for record in current) / current_count
+        if current_count
+        else 0.0
+    )
+    bundle_ratio = (
+        sum(record.bundle_verified for record in current) / current_count if current_count else 0.0
+    )
+    successful_latencies = [record.latency_ms for record in current if record.operation_succeeded]
+    latency_p95 = float(np.quantile(successful_latencies, 0.95)) if successful_latencies else 0.0
+    metrics = [
+        _monitor_metric(
+            report_seed=report_seed,
+            name="prediction.ks.confidence",
+            layer=MetricLayer.PREDICTION_DRIFT,
+            entity_scope="champion_confidence",
+            reference_window=reference_window,
+            current_window=current_window,
+            value=confidence_ks,
+            warning=policy.prediction_ks_warning,
+            failure=policy.prediction_ks_failure,
+            direction=MetricDirection.HIGHER_IS_WORSE,
+            dataset_version=dataset_version,
+            computed_at=computed_at,
+            reason=f"reference rows={len(reference)}, current rows={current_count}",
+            model_version=model_version,
+            sufficient=enough_predictions,
+        ),
+        _monitor_metric(
+            report_seed=report_seed,
+            name="prediction.coverage_ratio",
+            layer=MetricLayer.PREDICTION_DRIFT,
+            entity_scope="non_abstained_predictions",
+            reference_window=reference_window,
+            current_window=current_window,
+            value=coverage,
+            warning=policy.coverage_warning,
+            failure=policy.coverage_failure,
+            direction=MetricDirection.LOWER_IS_WORSE,
+            dataset_version=dataset_version,
+            computed_at=computed_at,
+            reason=f"current prediction rows={current_count}",
+            model_version=model_version,
+            sufficient=current_count > 0,
+        ),
+        _monitor_metric(
+            report_seed=report_seed,
+            name="operations.success_ratio",
+            layer=MetricLayer.OPERATIONS,
+            entity_scope="champion_batch_inference",
+            reference_window=reference_window,
+            current_window=current_window,
+            value=success_ratio,
+            warning=policy.operation_success_warning,
+            failure=policy.operation_success_failure,
+            direction=MetricDirection.LOWER_IS_WORSE,
+            dataset_version=dataset_version,
+            computed_at=computed_at,
+            reason=f"current prediction rows={current_count}",
+            model_version=model_version,
+            sufficient=current_count > 0,
+        ),
+        _monitor_metric(
+            report_seed=report_seed,
+            name="operations.bundle_verified_ratio",
+            layer=MetricLayer.OPERATIONS,
+            entity_scope="champion_bundle",
+            reference_window=reference_window,
+            current_window=current_window,
+            value=bundle_ratio,
+            warning=policy.bundle_verified_warning,
+            failure=policy.bundle_verified_failure,
+            direction=MetricDirection.LOWER_IS_WORSE,
+            dataset_version=dataset_version,
+            computed_at=computed_at,
+            reason=f"current prediction rows={current_count}",
+            model_version=model_version,
+            sufficient=current_count > 0,
+        ),
+        _monitor_metric(
+            report_seed=report_seed,
+            name="operations.latency_p95_ms",
+            layer=MetricLayer.OPERATIONS,
+            entity_scope="successful_champion_predictions",
+            reference_window=reference_window,
+            current_window=current_window,
+            value=latency_p95,
+            warning=policy.latency_p95_warning_ms,
+            failure=policy.latency_p95_failure_ms,
+            direction=MetricDirection.HIGHER_IS_WORSE,
+            dataset_version=dataset_version,
+            computed_at=computed_at,
+            reason=f"successful current rows={len(successful_latencies)}",
+            model_version=model_version,
+            sufficient=bool(successful_latencies),
+        ),
+    ]
+    if outcome_batch is None:
+        return metrics
+
+    outcomes = _outcome_rows_for_window(outcome_batch, current_window)
+    covered = [record for record in outcomes if not record.abstained]
+    enough_outcomes = len(covered) >= policy.minimum_segment_outcomes
+    accuracy = (
+        sum(record.direction_correct for record in covered) / len(covered) if covered else 0.0
+    )
+    mae = float(np.mean([record.absolute_error for record in covered])) if covered else 0.0
+    confidence = np.asarray([record.confidence for record in covered], dtype=float)
+    correct = np.asarray([record.direction_correct for record in covered], dtype=float)
+    calibration_error = _expected_calibration_error(confidence, correct)
+    metrics.extend(
+        [
+            _monitor_metric(
+                report_seed=report_seed,
+                name="performance.direction_accuracy",
+                layer=MetricLayer.REALIZED_PERFORMANCE,
+                entity_scope="matured_non_abstained_predictions",
+                reference_window=reference_window,
+                current_window=current_window,
+                value=accuracy,
+                warning=policy.direction_accuracy_warning,
+                failure=policy.direction_accuracy_failure,
+                direction=MetricDirection.LOWER_IS_WORSE,
+                dataset_version=dataset_version,
+                computed_at=computed_at,
+                reason=f"matured covered rows={len(covered)}",
+                model_version=model_version,
+                sufficient=enough_outcomes,
+            ),
+            _monitor_metric(
+                report_seed=report_seed,
+                name="performance.return_mae",
+                layer=MetricLayer.REALIZED_PERFORMANCE,
+                entity_scope="matured_non_abstained_predictions",
+                reference_window=reference_window,
+                current_window=current_window,
+                value=mae,
+                warning=policy.return_mae_warning,
+                failure=policy.return_mae_failure,
+                direction=MetricDirection.HIGHER_IS_WORSE,
+                dataset_version=dataset_version,
+                computed_at=computed_at,
+                reason=f"matured covered rows={len(covered)}",
+                model_version=model_version,
+                sufficient=enough_outcomes,
+            ),
+            _monitor_metric(
+                report_seed=report_seed,
+                name="performance.calibration_error",
+                layer=MetricLayer.REALIZED_PERFORMANCE,
+                entity_scope="five_equal_width_confidence_bins",
+                reference_window=reference_window,
+                current_window=current_window,
+                value=calibration_error,
+                warning=policy.calibration_error_warning,
+                failure=policy.calibration_error_failure,
+                direction=MetricDirection.HIGHER_IS_WORSE,
+                dataset_version=dataset_version,
+                computed_at=computed_at,
+                reason=f"matured covered rows={len(covered)}",
+                model_version=model_version,
+                sufficient=enough_outcomes,
+            ),
+        ]
+    )
+    segment_fields = ("sector", "liquidity_bucket", "regime", "listing_status")
+    for field in segment_fields:
+        values = sorted({str(getattr(record.segments, field)) for record in covered})
+        for value in values:
+            segment = [
+                record for record in covered if str(getattr(record.segments, field)) == value
+            ]
+            segment_accuracy = sum(record.direction_correct for record in segment) / len(segment)
+            safe_value = value.lower().replace(" ", "_").replace("/", "_")
+            metrics.append(
+                _monitor_metric(
+                    report_seed=report_seed,
+                    name=f"performance.segment_accuracy.{field}.{safe_value}",
+                    layer=MetricLayer.REALIZED_PERFORMANCE,
+                    entity_scope=f"{field}={value}",
+                    reference_window=reference_window,
+                    current_window=current_window,
+                    value=segment_accuracy,
+                    warning=policy.direction_accuracy_warning,
+                    failure=policy.direction_accuracy_failure,
+                    direction=MetricDirection.LOWER_IS_WORSE,
+                    dataset_version=dataset_version,
+                    computed_at=computed_at,
+                    reason=f"segment matured covered rows={len(segment)}",
+                    model_version=model_version,
+                    sufficient=len(segment) >= policy.minimum_segment_outcomes,
+                )
+            )
+    return metrics
+
+
 def generate_monitoring_report(
     arrays: GraphArrayView,
     *,
@@ -138,6 +434,8 @@ def generate_monitoring_report(
     policy: MonitoringPolicy | None = None,
     previous_report: MonitoringReport | None = None,
     gold_snapshot: GoldSnapshotReference | None = None,
+    prediction_batch: LoadedPredictionBatch | None = None,
+    outcome_batch: LoadedOutcomeBatch | None = None,
     topk: int = 6,
     corr_window: int = 60,
 ) -> MonitoringReport:
@@ -168,6 +466,16 @@ def generate_monitoring_report(
             policy.policy_version,
             current_window.end_at_utc.isoformat(),
             gold_snapshot.manifest_sha256 if gold_snapshot is not None else "legacy-unverified",
+            (
+                prediction_batch.reference.manifest_sha256
+                if prediction_batch is not None
+                else "no-predictions"
+            ),
+            (
+                outcome_batch.reference.manifest_sha256
+                if outcome_batch is not None
+                else "no-outcomes"
+            ),
         ]
     )
     report_id = hashlib.sha256(report_seed.encode()).hexdigest()[:24]
@@ -200,6 +508,19 @@ def generate_monitoring_report(
             computed_at_utc=computed_at,
         )
     )
+    if prediction_batch is not None:
+        metrics.extend(
+            _prediction_monitor_metrics(
+                report_seed=report_seed,
+                prediction_batch=prediction_batch,
+                outcome_batch=outcome_batch,
+                reference_window=reference_window,
+                current_window=current_window,
+                policy=policy,
+                dataset_version=dataset_version,
+                computed_at=computed_at,
+            )
+        )
 
     for feature_index, feature_name in enumerate(PRICE_FEATURE_NAMES):
         value = _ks_statistic(
@@ -289,6 +610,7 @@ def generate_monitoring_report(
     finite_data_ok = metrics[0].status is not MetricStatus.FAIL
     data_integrity_ok = finite_data_ok
     lineage_verified = False
+    prediction_lineage_verified = False
     lineage_reason = "canonical gold snapshot was not supplied"
     if gold_snapshot is not None:
         complete_through = gold_snapshot.completeness.complete_through_session
@@ -347,6 +669,39 @@ def generate_monitoring_report(
                 )
             )
         data_integrity_ok = data_integrity_ok and lineage_verified
+    if prediction_batch is not None:
+        prediction_windows_covered = bool(
+            _prediction_rows_for_window(prediction_batch, reference_window)
+        ) and bool(_prediction_rows_for_window(prediction_batch, current_window))
+        if outcome_batch is None:
+            prediction_lineage_verified = (
+                gold_snapshot is not None
+                and prediction_windows_covered
+                and prediction_batch.reference.gold_snapshot_id == gold_snapshot.snapshot_id
+                and prediction_batch.reference.gold_manifest_sha256 == gold_snapshot.manifest_sha256
+            )
+        else:
+            prediction_lineage_verified = (
+                gold_snapshot is not None
+                and prediction_windows_covered
+                and outcome_batch.reference.prediction_batch_id
+                == prediction_batch.reference.batch_id
+                and outcome_batch.reference.outcome_gold_snapshot_id == gold_snapshot.snapshot_id
+                and outcome_batch.reference.outcome_gold_manifest_sha256
+                == gold_snapshot.manifest_sha256
+            )
+    elif outcome_batch is not None:
+        prediction_lineage_verified = False
+    operational_failures = [
+        metric
+        for metric in metrics
+        if metric.name
+        in {
+            "operations.success_ratio",
+            "operations.bundle_verified_ratio",
+        }
+        and metric.status is MetricStatus.FAIL
+    ]
     enough_current = current_window.sample_count >= policy.minimum_current_observations
     persistent_failed_features = [
         alert
@@ -358,7 +713,13 @@ def generate_monitoring_report(
     persistent_drift = len(persistent_failed_features) >= policy.minimum_failed_features
 
     action: Literal["continue_monitoring", "review_challenger_launch", "repair_or_backfill_data"]
-    if not finite_data_ok or (gold_snapshot is not None and not lineage_verified):
+    if (
+        not finite_data_ok
+        or (gold_snapshot is not None and not lineage_verified)
+        or (prediction_batch is not None and not prediction_lineage_verified)
+        or (outcome_batch is not None and prediction_batch is None)
+        or operational_failures
+    ):
         new_state = RetrainState.QUARANTINED
         eligible = False
         action = "repair_or_backfill_data"
@@ -408,6 +769,28 @@ def generate_monitoring_report(
                 reason=lineage_reason,
             ),
             EligibilityRule(
+                rule_id="prediction_lineage",
+                passed=(prediction_lineage_verified if prediction_batch is not None else True),
+                reason=(
+                    "prediction/outcome manifests match the canonical gold snapshot"
+                    if prediction_lineage_verified
+                    else (
+                        "prediction monitoring was not supplied"
+                        if prediction_batch is None
+                        else "prediction/outcome lineage is missing or mismatched"
+                    )
+                ),
+            ),
+            EligibilityRule(
+                rule_id="operational_integrity",
+                passed=not operational_failures,
+                reason=(
+                    "champion operations and bundle integrity have no failure metric"
+                    if not operational_failures
+                    else "champion operations or bundle verification failed"
+                ),
+            ),
+            EligibilityRule(
                 rule_id="minimum_current_observations",
                 passed=enough_current,
                 reason=(
@@ -436,6 +819,9 @@ def generate_monitoring_report(
         dataset_version=dataset_version,
         gold_snapshot=gold_snapshot,
         data_lineage_verified=lineage_verified,
+        prediction_batch=(prediction_batch.reference if prediction_batch is not None else None),
+        outcome_batch=outcome_batch.reference if outcome_batch is not None else None,
+        prediction_lineage_verified=prediction_lineage_verified,
         policy=policy,
         reference_window=reference_window,
         current_window=current_window,

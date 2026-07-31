@@ -17,6 +17,16 @@ from .contracts.schemas import NewsEvent, QualityFlag
 from .contracts.validation import validate_news_event
 
 
+class NewsRightsError(RuntimeError):
+    """Raised when live or downloadable news access is blocked by D-017."""
+
+
+def _require_news_rights_decision() -> None:
+    raise NewsRightsError(
+        "D-017 is unresolved; news retrieval, retention, display, and training are disabled"
+    )
+
+
 class NewsProvider(Protocol):
     name: str
 
@@ -43,6 +53,7 @@ class OpenSourceNewsProvider:
     def fetch(
         self, tickers: Iterable[str], start_utc: dt.datetime, end_utc: dt.datetime
     ) -> list[NewsEvent]:
+        _require_news_rights_decision()
         ds = load_dataset(self.cfg.dataset_name)
         df = ds["train"].to_pandas()
         df = df[[self.cfg.ticker_col, self.cfg.date_col, *self.cfg.text_cols]].dropna().copy()
@@ -77,6 +88,7 @@ class AlphaVantageNewsProvider:
     def fetch(
         self, tickers: Iterable[str], start_utc: dt.datetime, end_utc: dt.datetime
     ) -> list[NewsEvent]:
+        _require_news_rights_decision()
         if not self.api_key:
             return []
         events: list[NewsEvent] = []
@@ -130,6 +142,7 @@ class GDELTNewsProvider:
     def fetch(
         self, tickers: Iterable[str], start_utc: dt.datetime, end_utc: dt.datetime
     ) -> list[NewsEvent]:
+        _require_news_rights_decision()
         events: list[NewsEvent] = []
         for ticker in tickers:
             query = f'"{ticker}" stock'

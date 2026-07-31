@@ -23,6 +23,8 @@ Start here:
 - [`docs/runbooks/decision-governance.md`](docs/runbooks/decision-governance.md) — how proposals,
   approvals, implementation evidence, and mirror updates stay connected.
 - [`docs/cleanup-plan.md`](docs/cleanup-plan.md) — safe fresh-build cleanup sequence.
+- [`docs/runbooks/configuration.md`](docs/runbooks/configuration.md) — exact credential and
+  connection checkpoints.
 
 The system is intended for research and decision support, not financial advice or autonomous trade
 execution, unless the owner explicitly changes that boundary.
@@ -50,6 +52,20 @@ D-023 selects `uv_build`, so `uv sync` installs the pure-Python `marketreason` d
 editably from `src/marketreason/`. Canonical data, point-in-time, and monitoring APIs now use
 top-level `marketreason.*` imports; tested `src.data.canonical` and `src.retraining` shims preserve
 the legacy application while capabilities migrate.
+
+### Configuration readiness
+
+D-024 keeps the next phases local-first. No API key is required for tests, package builds, RT-3,
+RT-4 composition, offline provider fixtures, or local SQLite MLflow. Verify that baseline with:
+
+```bash
+uv run python -m src.pipeline.config_doctor --capability offline
+```
+
+When a live capability is actually scheduled, copy only its variables from `.env.example` into the
+ignored `.env.local`; process environment variables override that file. The doctor reports
+configured/missing state without printing values. See
+[`docs/runbooks/configuration.md`](docs/runbooks/configuration.md) for the full capability schedule.
 
 ### Codex development guardrails
 
@@ -95,14 +111,16 @@ uv run python -m src.pipeline.build_dataset \
   --output-arrays artifacts/graph_arrays.npz \
   --output-dataset artifacts/graph_dataset.pt \
   --version-dir artifacts/datasets/stooq_30d_v1_20260528 \
-  --no-text
+  --no-text \
+  --live
 ```
 
 This writes scalar 30-calendar-day labels and `label_dates`, replacing older
 multi-horizon artifacts.
 
-If Stooq returns an API-key instruction page, set `STOOQ_API_KEY` and rerun the
-same command.
+`--live` is required only when the local cache is incomplete. Without it, the command fails before
+an HTTP request. If Stooq returns an API-key instruction page, set `STOOQ_API_KEY` in `.env.local`,
+run the `stooq-prices` doctor, and rerun. News/text building remains disabled by D-017.
 
 ### 2) First training run
 
@@ -241,30 +259,43 @@ Key API endpoints:
 - `GET /graph/metadata`: available artifact dates/tickers and latest date.
 - `GET /sources/health`: configured source stack and artifact/model freshness.
 
-For personal research defaults, historical training data uses Stooq; serving is wired for
-Alpha Vantage daily prices and news/sentiment, SEC EDGAR filings, and GDELT broad news.
-Set `STOOQ_API_KEY` for Stooq CSV downloads if prompted by Stooq. Set
-`ALPHA_VANTAGE_API_KEY` and `SEC_USER_AGENT` before enabling live refresh workflows.
+For personal research defaults, historical training data uses Stooq; the explicit live-fixture
+surface supports Alpha Vantage daily prices and SEC EDGAR filings. News retrieval is blocked while
+D-017 remains unresolved, including Alpha Vantage news, GDELT, and downloadable news datasets.
 
 Strict model serving is the default. Set `MODEL_REQUIRED=false` only when you want
 explicit demo heuristic predictions without a trained bundle.
 
 ### Provider fixture refresh
 
-After adding API keys, cache provider payloads with:
+After the offline bakeoff harness passes and a live sample is deliberately scheduled, configure
+`ALPHA_VANTAGE_API_KEY` and the non-secret SEC contact identity in `.env.local`, then validate:
 
 ```bash
-export ALPHA_VANTAGE_API_KEY="..."
-export SEC_USER_AGENT="Your Name your.email@example.com"
+uv run python -m src.pipeline.config_doctor --capability provider-bakeoff
 
 uv run python -m src.pipeline.fetch_provider_fixtures \
   --tickers AAPL,MSFT,NVDA \
   --as-of 2026-05-28 \
   --price-lookback-days 100 \
-  --news-lookback-days 7 \
   --filing-lookback-days 30 \
+  --include-alpha-prices \
+  --include-sec \
+  --live \
   --output-dir artifacts/provider_cache
 ```
+
+This command is price/SEC-only and never prints credential values. Score checked-in fixtures without
+network access:
+
+```bash
+uv run python -m src.pipeline.provider_bakeoff \
+  --fixtures tests/fixtures/providers \
+  --output artifacts/provider_bakeoff/latest.json
+```
+
+The report surfaces point-in-time, identity, correction, adjustment, and schema gaps. It never
+selects a provider; a durable source or paid tier still requires owner approval under D-012.
 
 ### Persisted drift and retraining eligibility
 
@@ -279,13 +310,12 @@ uv run python -m src.pipeline.monitor \
 ```
 
 The monitor records finite-data integrity, per-feature two-sample KS distance, and graph-edge
-turnover across fixed reference/current windows. A validated gold manifest must cover those windows
-before repeated breaches can mark a challenger as `eligible`; `--legacy-unverified` permits
-graph-only inspection but never eligibility. Incomplete or mismatched canonical data is
-quarantined. Thresholds are labeled
-`bootstrap-v1-uncalibrated` until historical calibration is completed. `/monitor/live` and the
-Streamlit Sources & Monitor tab read the persisted report, including completeness and label-maturity
-watermarks; they no longer emit synthetic drift.
+turnover across fixed reference/current windows. RT-3 can additionally consume immutable champion
+prediction and matured-outcome manifests to report confidence/coverage distributions, exact-session
+realized performance, calibration, segments, latency, failures, and bundle integrity. Incomplete,
+mismatched, or operationally corrupt evidence is quarantined. `--legacy-unverified` permits
+graph-only inspection but never eligibility. Thresholds remain `bootstrap-v1-uncalibrated` until a
+historical candidate is separately reviewed.
 
 ### Canonical data foundation
 
@@ -314,13 +344,43 @@ The v1 gold dataset uses one declared price-adjustment policy (`raw` by default)
 and a 30-calendar-day label horizon. Rights default to `unknown`; do not retain, display,
 redistribute, or train on news until D-017 is decided.
 
+### RT-3 prediction and delayed-label evidence
+
+Persist typed champion outputs supplied as JSON or JSONL:
+
+```bash
+uv run python -m src.pipeline.record_predictions \
+  --predictions artifacts/monitoring/prediction_input.jsonl \
+  --gold-manifest artifacts/datasets/gold/eod_observations/<version>/<snapshot>/manifest.json \
+  --output-root artifacts
+```
+
+After the exact 30-calendar-day XNYS labels are available in a later gold snapshot:
+
+```bash
+uv run python -m src.pipeline.join_prediction_outcomes \
+  --prediction-manifest artifacts/monitoring/predictions/<batch>/manifest.json \
+  --gold-manifest artifacts/datasets/gold/eod_observations/<version>/<snapshot>/manifest.json \
+  --output-root artifacts
+```
+
+Pass the resulting manifests to `src.pipeline.monitor` with `--prediction-manifest` and optionally
+`--outcome-manifest`. Candidate thresholds can be derived from integrity-verified stable history
+with `src.pipeline.calibrate_monitoring`; the output is always marked unapproved and cannot update
+policy automatically.
+
 ### Local deployment
 
-Start everything (MLflow + API + UI + optional Postgres):
+Start the credential-free local MLflow + API + UI stack:
 
 ```bash
 docker compose up --build
 ```
+
+Postgres is an opt-in local metadata profile. Configure `POSTGRES_USER`, `POSTGRES_PASSWORD`, and
+`POSTGRES_DB`, require the `docker-metadata` doctor to pass, then use
+`docker compose --env-file .env.local --profile metadata up --build` (or export the variables in
+the process environment). These development services are not approved for shared-network exposure.
 
 Services:
 - Streamlit UI: `http://localhost:8501`

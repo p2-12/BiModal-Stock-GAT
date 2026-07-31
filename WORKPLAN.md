@@ -10,18 +10,24 @@ leakage-safe evaluation, and a web application for exploring data, expert decisi
 graph relations, and model results.
 
 Approvals live in `DECISIONS.md`. The workspace foundation and first retraining/data control-plane
-slices are now implemented. D-022 establishes `MarketReason`/`marketreason`, and D-023 selects
-`uv_build`; the compatibility-preserving module migration is active.
+slices are now implemented. D-022 establishes `MarketReason`/`marketreason`, D-023 selects
+`uv_build`, and D-024 establishes the local-first configuration and connection lifecycle; the
+compatibility-preserving module migration is active.
 
 ## Current checkpoint
 
-**Phase RT / RT-3 foundation — in progress.** RT-0 is reproducible in one Python 3.12
+**Phase RT / RT-4 foundation — in progress; RT-3 complete.** RT-0 is reproducible in one Python 3.12
 uv-locked environment. RT-1 contracts
 are implemented for monitor metrics, alerts, eligibility decisions, gates, promotion reports, and
 aliases. A persisted network-free monitor now measures data integrity, KS feature drift, and graph
 turnover; canonical gold lineage is required before repeated breaches may create owner-review
 eligibility. RT-2 now derives a cutoff-visible active/delisted universe, writes immutable
 bronze/silver/gold Parquet and manifests, and exposes completeness/label-maturity watermarks.
+RT-3 now persists champion predictions and exact-session matured outcomes, reports prediction,
+coverage, realized-performance, segment, and operational metrics, and emits unapproved threshold
+calibration candidates from stable history. D-024 keeps these flows network-free by default and
+requires typed capability checks plus explicit live intent before provider access. The offline
+free-source bakeoff harness is ready; live scoring and provider selection remain open under D-012.
 MarketReason is installable through `uv_build`, with canonical imports and tested legacy shims.
 D-017 remains open and gates news retention/display/training, not this price-only work.
 
@@ -85,6 +91,9 @@ Work items:
 
 - [ ] Replace manual config/dataclass validation at boundaries with Pydantic v2 and
   `pydantic-settings`.
+- [x] Configuration slice: add secret-aware `MarketReasonSettings`, optional ignored `.env.local`
+  loading with environment precedence, local SQLite/artifact defaults, and typed capability
+  readiness reports under D-024.
 - [ ] Define ports for `ModelRuntime`, `Expert`, `Tool`, `DataProvider`, `TraceStore`, and
   `ArtifactStore`.
 - [ ] Define versioned `Evidence`, `ToolResult`, `ExpertOpinion`, `RouteDecision`, `Forecast`, and
@@ -131,11 +140,15 @@ UI, and exit-criteria design lives in `docs/knowledge/retraining-loop.md`.
 - [x] RT-2 gold/security-master slice: persist revisioned listing/provider mappings, derive
   cutoff-visible IPO/delist/ticker-reuse universes, materialize deterministic raw-price gold
   Parquet/manifests, and require verified gold coverage before monitor eligibility.
-- [ ] RT-3: replace synthetic `/monitor/live` values and mean-only drift helpers with persisted data,
+- [x] RT-3: replace synthetic `/monitor/live` values and mean-only drift helpers with persisted data,
   feature, prediction, graph, delayed-performance, and operational metrics.
-- [x] RT-3 partial: remove the synthetic confidence series; persist immutable data-integrity, KS
-  feature-distribution, and graph-turnover metrics with alert persistence and automated eligibility.
-  Prediction, delayed-performance, segment, and operational monitors remain open.
+- [x] RT-3 evidence: persist immutable prediction and outcome batches tied to gold/champion
+  lineage; join only the exact 30-calendar-day XNYS label session; report confidence, coverage,
+  realized direction/MAE/calibration, sector/liquidity/regime/listing-status segments, latency,
+  inference failures, and bundle verification; quarantine corrupt operational evidence.
+- [x] RT-3 calibration boundary: derive candidate thresholds only from integrity-verified,
+  non-quarantined stable reports with enough elapsed horizon blocks; label them unapproved until
+  full approved historical data and owner review are available.
 - [ ] RT-4: compose idempotent data -> train -> evaluate -> challenger-report execution without
   allowing candidate training to publish into the champion location.
 - [x] RT-4 safety boundary: reject direct publication from `train`; candidate output is isolated.
@@ -158,11 +171,17 @@ is atomic and owner-authorized; and the prior champion can be restored and smoke
 - [x] Approve D-012 through D-016; retain D-017 as the release gate for news rights and paid tier.
 - [ ] Run the free-first provider bakeoff in `docs/knowledge/professional-data-stack.md`; do not
   purchase or hard-code a vendor before business-use constraints are approved.
+- [x] Build the network-free bakeoff harness and representative Alpha Vantage/Stooq response
+  fixtures; leave live sample scoring, terms review, provider recommendation, and owner selection
+  open.
 - [x] Define the first issuer/listing identity, valid-time mapping, raw/adjusted policy, and
   `effective_at`/`available_at`/`retrieved_at` semantics before feature migration.
 - [ ] Convert provider payloads to versioned Pydantic records with event time, ingestion time,
   source, freshness, confidence, and licensing metadata.
 - [ ] Split network clients from parsers; keep fixture tests network-free.
+- [x] Provider-readiness slice: centralize HTTPX/Tenacity timeout and bounded-retry behavior for
+  explicit live fixture refresh, classify rate-limit/transport/malformed failures, and prove
+  configuration failures cause zero HTTP calls.
 - [ ] Build typed read-only tools for market history, SEC filings, news/events, graph neighbors,
   deterministic calculations, retrieval, and leakage-safe backtests.
 - [ ] Add timeouts, bounded retries, rate-limit handling, caching, circuit breakers, and explicit

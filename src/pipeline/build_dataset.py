@@ -8,6 +8,7 @@ from pathlib import Path
 
 import torch
 
+from marketreason.config import Capability, MarketReasonSettings, require_capability
 from marketreason.data.sessions import XNYS_LABEL_RULE_V1
 from src.config import load_config
 from src.data.build_arrays import build_graph_arrays
@@ -55,10 +56,25 @@ def main() -> None:
     parser.add_argument("--output-arrays", default="artifacts/graph_arrays.npz")
     parser.add_argument("--output-dataset", default="artifacts/graph_dataset.pt")
     parser.add_argument("--version-dir", required=True)
-    parser.add_argument("--no-text", action="store_true")
+    parser.add_argument(
+        "--no-text",
+        action="store_true",
+        help="Compatibility flag; news is disabled while D-017 remains unresolved.",
+    )
+    parser.add_argument(
+        "--live",
+        action="store_true",
+        help="Permit an explicit provider request when the local price cache is incomplete.",
+    )
     args = parser.parse_args()
 
     cfg = load_config(args.config_dir)
+    if args.live:
+        if cfg.data.price_source != "stooq":
+            raise SystemExit(
+                "explicit live dataset builds are supported only for the stooq-prices capability"
+            )
+        require_capability(Capability.STOOQ_PRICES, MarketReasonSettings())
     tickers = _split_tickers(args.tickers)
     if not tickers:
         raise SystemExit("--tickers must contain at least one ticker")
@@ -70,11 +86,12 @@ def main() -> None:
         lookback=cfg.data.lookback,
         horizon=cfg.data.horizon,
         stride=cfg.data.stride,
-        use_text=not args.no_text,
+        use_text=False,
         forecast_horizon_days=cfg.data.forecast_horizon_days,
         cache_prices=args.cache_prices,
         price_source=cfg.data.price_source,
         market_proxy_ticker=cfg.data.market_proxy_ticker,
+        allow_network=args.live,
     )
     if arrays.future_ret.ndim != 2:
         raise RuntimeError("30-calendar-day dataset must write scalar future_ret [T,S]")
@@ -123,7 +140,9 @@ def main() -> None:
         "topk": cfg.data.topk,
         "corr_window": cfg.data.corr_window,
         "use_abs_corr": cfg.data.use_abs_corr,
-        "use_text": not args.no_text,
+        "use_text": False,
+        "news_decision_gate": "D-017",
+        "network_enabled": args.live,
         "price_source": cfg.data.price_source,
         "market_proxy_ticker": cfg.data.market_proxy_ticker,
         "cache_prices": str(Path(args.cache_prices)),

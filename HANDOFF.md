@@ -1,12 +1,14 @@
 # Handoff
 
 Updated: 2026-07-30
-Current phase: Phase RT / RT-3 foundation; RT-2 complete
+Current phase: Phase RT / RT-4 foundation; RT-3 complete
 Checkpoint branch: `codex/reframe-foundation-checkpoint`, based on `bc4a947` from `main`
 Recovery checkpoint: `91beccf` preserves the audited foundation before cleanup
 Governance and repository-hygiene checkpoint: `7feb8d2`
 Implementation checkpoints: `db4c184` (MarketReason identity), `a11826b` (first package slice),
-`dd4190f` (causal XNYS labels), and `7caf67f` (EOD completeness watermarks).
+`dd4190f` (causal XNYS labels), `7caf67f` (EOD completeness watermarks), and `4cd2019`
+(point-in-time EOD gold dataset). The RT-3/configuration continuation after `4cd2019` remains
+uncommitted and unpushed.
 
 ## Mission and accepted boundary
 
@@ -22,7 +24,7 @@ under D-020.
 
 ## Decisions now authoritative
 
-- D-001 through D-005, D-007 through D-016, and D-018 through D-023 are accepted in
+- D-001 through D-005, D-007 through D-016, and D-018 through D-024 are accepted in
   `DECISIONS.md`; D-006 is superseded by D-022.
 - D-005 intentionally defers model size until hardware, latency, privacy, and spend are known.
 - D-022 names the project MarketReason and the distribution/import package `marketreason`. New
@@ -34,6 +36,9 @@ under D-020.
   retain full text, display, redistribute, or train on it.
 - D-023 selects `uv_build>=0.11.26,<0.12`. `marketreason` installs editably and the wheel/sdist
   contains only package-owned modules.
+- D-024 keeps the next phases local-first with optional Docker. An ignored `.env.local` may supply
+  credentials, process environment variables take precedence, and typed capability checks plus an
+  explicit live action gate every provider connection.
 
 ## Completed in the latest work period
 
@@ -170,54 +175,96 @@ under D-020.
 - Monitoring reports now embed the gold reference and watermarks. Canonical mismatches or
   incompleteness quarantine the batch; explicit legacy graph-only mode cannot create eligibility.
 
+### Configuration and provider readiness
+
+- `marketreason.config` provides Pydantic Settings with `SecretStr` credentials, optional ignored
+  `.env.local` loading, process-environment precedence, local SQLite/artifact defaults, and typed
+  configured/missing/optional/blocked-by-decision capability results.
+- `src.pipeline.config_doctor` reports readiness for `offline`, `local-app`,
+  `alpha-vantage-prices`, `stooq-prices`, `sec-edgar`, `provider-bakeoff`, `obsidian`, and
+  `docker-metadata` without displaying values. `.env.example` documents names and purpose only.
+- Network-backed price/SEC commands require `--live` and their matching capability check. Missing
+  configuration fails before HTTP; no source substitution or stale-data fallback is allowed.
+- The shared live-fixture client uses HTTPX/Tenacity with explicit timeout, bounded retry, and typed
+  transport/rate-limit/server/malformed-response failures. Offline fixtures cover those behaviors.
+- Price and SEC fixture refresh is domain-specific. News endpoints and downloadable-news access
+  raise the D-017 gate even when an Alpha Vantage key exists.
+- Docker's default MLflow/API/UI stack remains credential-free and local. Postgres is available only
+  through the opt-in `metadata` profile and requires user-supplied local credentials.
+- The network-free bakeoff harness scores checked-in provider responses and records missing
+  point-in-time, identity, correction, adjustment, and schema evidence. It never selects a provider.
+  Live scoring, terms review, recommendation, and owner approval under D-012 remain open.
+
+### RT-3 prediction, outcome, and operational monitoring
+
+- Champion predictions are strict, immutable JSONL batches bound to a complete gold snapshot and one
+  verified champion bundle/version. Probability vectors, class/confidence/coverage fields, segments,
+  latency, status, and stable prediction IDs are persisted with content hashes.
+- Matured outcomes join by immutable prediction ID to the exact first XNYS session on or after the
+  30-calendar-day target. Missing exact-session prices remain excluded and counted; no later-session
+  substitution or future-value imputation occurs.
+- Monitoring can verify prediction/outcome manifests and report confidence KS, coverage, operation
+  success, bundle integrity, p95 latency, matured direction accuracy, MAE, ECE, and sufficiently
+  populated sector/liquidity/regime/listing-status segments.
+- Gold/prediction/outcome lineage mismatches, inference failures, and bundle-integrity failures
+  quarantine the report. Graph-only legacy evidence remains unverified and cannot become eligible.
+  D-020 still requires owner action to launch a challenger or promote a champion.
+- Historical stable reports can produce a typed threshold-calibration candidate only after minimum
+  report and elapsed-horizon-block requirements. Candidates are always marked unapproved; fixture
+  calibration is implementation evidence, not a production threshold claim.
+
 ## Verification evidence
 
-The RT-2/package slice was verified on 2026-07-30 from the repository root:
+The configuration/provider/RT-3 continuation was verified on 2026-07-30 from the repository root:
 
 ```text
 UV_CACHE_DIR=.uv-cache uv sync --all-extras --locked
                                                 229 packages resolved; 205 checked
-UV_CACHE_DIR=.uv-cache uv run pytest -q
-                                                49 passed, 6 known upstream warnings
+all provider/SEC/Postgres/Obsidian vars unset
+UV_CACHE_DIR=.uv-cache uv run pytest -q          75 passed, 6 known upstream warnings
 UV_CACHE_DIR=.uv-cache uv run black --check
-  src app tests scripts .agents/.../scripts      87 files unchanged
+  src app tests scripts .agents/.../scripts      101 files unchanged
 UV_CACHE_DIR=.uv-cache uv run ruff check
   src app tests scripts .agents/.../scripts      passed
 UV_CACHE_DIR=.uv-cache uv run mypy
-  src app scripts .agents/.../scripts            72 source files, no issues
+  src app scripts .agents/.../scripts            82 source files, no issues
 UV_CACHE_DIR=.uv-cache uv lock --check           229 packages resolved, lock current
-UV_CACHE_DIR=.uv-cache uv build --no-sources     wheel and sdist built
-temporary Python 3.12 wheel install             15 package submodules imported outside repo
-build_gold_dataset --help + monitor --help      passed
-FastAPI TestClient /health + /monitor/live      200/200
-uv run .../check_context.py --root .             23/23 detailed decisions; passed with
+UV_CACHE_DIR=.uv-cache uv build --no-sources     package-only wheel and sdist built
+temporary external Python 3.12 wheel install    21 package modules imported outside repo
+config doctor offline / missing bakeoff         ready=true / ready=false, no values exposed
+provider bakeoff + all new CLI --help smokes    passed without provider HTTP
+FastAPI TestClient health/monitor/sources       200/200/200
+uv run .../check_context.py --root .             24/24 detailed decisions; passed with
                                                 15 transparent reconstruction warnings
 git diff --check                               passed
-Obsidian freshness check                       not run; no vault is configured in this environment
+docker compose config                          unavailable; Docker is not installed
+Obsidian freshness check                       not run; no vault is configured
 ```
 
-The remaining warnings are two upstream PyTorch `torch.jit.script` deprecations and four
-`exchange_calendars`/pandas NumPy-timedelta deprecations. The application containers, live provider
-calls, full historical dataset build, actual Docker build, and remote CI have not been exercised.
+The remaining warnings are the known two upstream PyTorch `torch.jit.script` deprecations and four
+`exchange_calendars`/pandas NumPy-timedelta deprecations. Static tests verify that Compose keeps
+Postgres behind the `metadata` profile, leaves its credentials empty by default, and excludes it from
+the default API dependency graph; the configuration doctor rejects missing or known development
+passwords. An actual Compose parse/build must be rerun on a Docker-equipped workstation.
 
-A FastAPI `TestClient` smoke passed for `/health` and `/monitor/live`; with no persisted local
-report, the latter correctly returned `unavailable`. The focused causal/package suite covers
-security-master revisions, IPO/delist windows, ticker reuse, mapping ambiguity, gold
-determinism/missingness, monitor lineage/quarantine, API serialization, and shim identity.
-Live provider calls, a full historical provider dataset, Docker, and remote CI were not exercised.
+The FastAPI smoke covers `/health`, `/monitor/live`, and `/sources/health`; with no persisted local
+report, the monitor correctly returned `unavailable`. No live provider call, full historical
+provider build, container build, remote CI, or provider terms/rights review was performed.
 
 ## Exact next implementation sequence
 
-1. Continue RT-3 with persisted champion predictions, calibration/coverage distributions, delayed
-   30-calendar-day label joins, segment metrics, and operational health. Consume the immutable gold
-   snapshot/reference rather than reconstructing historical rows.
-2. Calibrate monitoring thresholds from historical stable windows and elapsed matured horizon
-   blocks before scheduling or relying on challenger eligibility.
-3. Add corporate-action records/policies and build the network-free free-source bakeoff harness;
-   do not add paid
-   credentials or news training while D-017 is open.
-4. Compose RT-4 build -> train -> evaluate -> report for an isolated challenger. Owner action must
+1. Compose RT-4 build -> train -> evaluate -> report for an isolated challenger. Consume the
+   immutable gold, prediction, outcome, and monitoring manifests; owner action must
    remain the launch boundary.
+2. Continue offline until a live provider scorecard is deliberately scheduled. At that checkpoint,
+   request `ALPHA_VANTAGE_API_KEY` (secret) and `SEC_USER_AGENT` (contact identity);
+   `STOOQ_API_KEY` remains optional unless Stooq rejects anonymous access. Store them in ignored
+   `.env.local`, run the matching doctor checks, and make only bounded price/SEC sample requests.
+3. Score the live samples, review terms/rights, record a provider recommendation, and request the
+   D-012 owner source decision before a full historical build, durable source selection, or paid
+   tier. Do not enable news while D-017 is open.
+4. Calibrate real monitoring thresholds only after an approved provider produces sufficient stable
+   historical windows and elapsed matured-label blocks.
 5. Replace the prototype `retrain.py` stage logic with MLflow `champion`/`challenger`/`rollback`
    aliases, data-driven gates, smoke tests, and rollback before any production claim.
 6. Continue Phase 1 under `src/marketreason/` in small compatibility-preserving slices; keep the
@@ -240,8 +287,16 @@ Live provider calls, a full historical provider dataset, Docker, and remote CI w
   the legacy tensor builder has not adopted those masks.
 - Security-master correctness is proven against network-free fixtures, not a selected full U.S.
   provider history. Do not claim full-market coverage before the approved bakeoff.
-- Current monitor eligibility covers data, feature, and graph evidence only. It lacks stored
-  predictions, delayed realized performance, segments, source operations, and calibrated policy.
+- Prediction/outcome/segment/operations monitoring is implemented against deterministic fixtures,
+  not a full approved historical corpus. Threshold outputs remain candidate evidence and are not
+  production-calibrated policy.
+- Prediction persistence is a typed CLI/API boundary; the existing champion EOD path does not yet
+  orchestrate it automatically. That composition belongs to RT-4/RT-6.
+- The provider HTTP policy is used by explicit live fixture refresh. Some retained legacy provider
+  classes still use `requests`; do not treat them as approved live orchestration or as automatic
+  fallback.
+- The offline bakeoff does not establish full-market coverage, commercial terms, or a winning
+  provider. No provider purchase or durable selection is authorized.
 - `retrain.py` still uses deprecated MLflow stages and one validation loss; do not use it to promote.
 - The approval JSON is integrity-bound but not authenticated or signed. Keep the UI read-only and
   require a candidate-specific owner decision.
@@ -268,6 +323,7 @@ Live provider calls, a full historical provider dataset, Docker, and remote CI w
 - Retraining design: `docs/knowledge/retraining-loop.md`
 - Build/governance review: `docs/knowledge/build-governance-review.md`
 - Decision workflow: `docs/runbooks/decision-governance.md`
+- Configuration and external-connection gates: `docs/runbooks/configuration.md`
 - Operations: `docs/runbooks/retrain.md`
 - Obsidian mirror: `docs/runbooks/obsidian-sync.md`
 - Safe structural reset: `docs/cleanup-plan.md`
