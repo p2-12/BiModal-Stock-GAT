@@ -1,0 +1,4 @@
+interface:
+  display_name: "Quality Gate"
+  short_description: "Run the locked quality verification ladder."
+  default_prompt: "Use $quality-gate to verify this change with the repository's required quality checks."

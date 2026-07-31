@@ -1,6 +1,6 @@
 # Non-Destructive Cleanup and Migration Plan
 
-Status: proposed; execution requires an owner-approved recoverable checkpoint.
+Status: safe hygiene steps 1-4 completed on 2026-07-30; structural migration remains incremental.
 
 ## Why cleanup is gated
 
@@ -46,6 +46,19 @@ turn into accidental loss or an unreviewable architecture rewrite.
 9. Archive or rewrite `main_notebook.ipynb` only after useful experiments are represented by scripts,
    tests, or knowledge notes.
 10. Update README, architecture, work plan, decision register, and handoff in the same change set.
+
+## Completed hygiene checkpoint
+
+- The owner-approved recovery branch is `codex/reframe-foundation-checkpoint`; commit `91beccf`
+  preserves the audited reframe foundation before cleanup.
+- The Python 3.12 uv environment and the locked verification ladder establish the pre-move
+  behavioral baseline.
+- Four tracked `.DS_Store` files under `src/` were removed. The repository-wide ignore rule prevents
+  them from returning.
+- Ignored environments, caches, MLflow state, model/data artifacts, and the existing notebook were
+  preserved. They are not evidence of a dirty Git worktree.
+- Package moves, compatibility-shim removal, notebook archival, and artifact relocation remain
+  structural work. Perform them only in tested capability slices under the work plan.
 
 ## Completion checks
 

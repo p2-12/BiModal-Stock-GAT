@@ -20,6 +20,8 @@ Start here:
   research hypothesis.
 - [`docs/knowledge/`](docs/knowledge/) — repository audit, source-linked model research, and the
   professional data-stack/provider review.
+- [`docs/runbooks/decision-governance.md`](docs/runbooks/decision-governance.md) — how proposals,
+  approvals, implementation evidence, and mirror updates stay connected.
 - [`docs/cleanup-plan.md`](docs/cleanup-plan.md) — safe fresh-build cleanup sequence.
 
 The system is intended for research and decision support, not financial advice or autonomous trade
@@ -33,9 +35,11 @@ surface and verify it with:
 ```bash
 uv sync --all-extras --locked
 uv run pytest -q
-uv run black --check src app tests
-uv run ruff check src app tests
-uv run mypy src app
+uv run black --check src app tests scripts .agents/skills/maintain-project-context/scripts
+uv run ruff check src app tests scripts .agents/skills/maintain-project-context/scripts
+uv run mypy src app scripts .agents/skills/maintain-project-context/scripts
+uv lock --check
+uv run python .agents/skills/maintain-project-context/scripts/check_context.py --root .
 ```
 
 The core includes Pydantic/Pandera, Arrow/Parquet, DuckDB, HTTPX/Tenacity, and exchange calendars.
@@ -46,6 +50,30 @@ The first package-migration slice places retraining contracts and monitoring beh
 `src/marketreason/`. Existing `src.retraining` imports are tested compatibility shims. The final
 top-level `marketreason` import and wheel/editable installation wait for the owner to select the
 build backend in D-023.
+
+### Codex development guardrails
+
+Repository-local skills under `.agents/skills/` make the established engineering controls easy to
+apply on future Codex tasks:
+
+- `$quality-gate` verifies focused work and the locked test, format, lint, type, lock, and diff checks.
+- `$provider-adapter` governs typed, provenance-preserving provider integrations and fixtures.
+- `$point-in-time-evaluation` protects data cutoffs, universes, labels, embargoes, and walk-forward evaluation.
+- `$model-release-governance` preserves D-020 owner-gated challenger and promotion controls.
+- `$research-evidence` records source-backed, reproducible findings and routes material choices through the decision register.
+
+Use the applicable skill when beginning the relevant work. These repository skills complement
+personal Codex skills such as security review, threat modeling, browser testing, notebook hygiene,
+and Sentry integration.
+
+### Obsidian project mirror
+
+The optional one-way Obsidian mirror tracks current project status, the complete decision register,
+source-snapshot updates, and `docs/knowledge/` research notes while preserving the repository as
+authoritative. Configure `MARKETREASON_OBSIDIAN_VAULT`, run `python3 scripts/sync_obsidian.py`, and
+verify freshness with `python3 scripts/sync_obsidian.py --check`; see
+[`docs/runbooks/obsidian-sync.md`](docs/runbooks/obsidian-sync.md) for generated paths and safety
+rules.
 
 ## Current GAT baseline: training/evaluation pipeline
 

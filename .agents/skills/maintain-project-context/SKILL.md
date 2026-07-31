@@ -23,7 +23,10 @@ See [references/context-map.md](references/context-map.md) for the authority and
 - Record a decision as `accepted` only after explicit owner approval. A selection the owner deliberately marked in the decision file counts as explicit approval.
 - Keep skipped or ambiguous choices unresolved. Continue any work that does not depend on them.
 - Ask the owner when an unresolved choice would materially change product scope, architecture, cost, licensing, security, or an irreversible migration.
-- Record the owner statement, decision, consequences, and revisit trigger. Do not silently replace an accepted decision with implementation convenience.
+- Maintain exactly one summary row and one detailed record for every decision ID. Record status/date, approval evidence, context, recommendation or decision, rationale, alternatives, consequences, evidence, implementation evidence, revisit trigger, and append-only history.
+- Preserve exact owner wording when available. Label reconstructed approval evidence explicitly; never invent a quote or use implementation as proof of approval.
+- Trace material work as `research/evidence -> D-NNN -> WORKPLAN item -> implementation/tests -> HANDOFF evidence`. Use `Decision impact: none` only for work that changes no owner-controlled choice.
+- Do not silently replace an accepted decision with implementation convenience.
 
 ## Work through milestones
 
@@ -31,7 +34,8 @@ See [references/context-map.md](references/context-map.md) for the authority and
 2. Prefer the smallest end-to-end slice that produces verification evidence.
 3. Communicate assumptions, material findings, and blockers while working; do not make the owner infer progress from file changes.
 4. Verify in proportion to risk. Record exact commands and distinguish passing checks from checks that were unavailable or stubbed.
-5. Reconcile durable records at each meaningful milestone, accepted decision, interface change, or newly discovered blocker.
+5. Run the context checker after decision edits; treat missing rationale, status mismatches, or an untracked unresolved gate as failures.
+6. Reconcile durable records at each meaningful milestone, accepted decision, interface change, or newly discovered blocker.
 
 ## Reconcile durable records
 
@@ -53,5 +57,9 @@ Before context exhaustion, an agent switch, or the end of a substantial work per
 3. Include accepted constraints, unresolved decisions, changed files by purpose, exact verification results, known failures, and one ordered next-action list.
 4. Note any temporary stub, synthetic metric, local-only artifact, or dependency gap explicitly.
 5. Confirm `git diff --check` and inspect `git status --short` without discarding unrelated changes.
+6. If `MARKETREASON_OBSIDIAN_VAULT` is configured, run `python3 scripts/sync_obsidian.py --check`.
+   Refresh a stale generated mirror after the repository records are final. Report a vault access or
+   sync failure as an external-mirror limitation; never weaken repository verification or edit the
+   generated notes manually to make the check pass.
 
 The handoff must enable a new agent to act without reconstructing intent from chat history.

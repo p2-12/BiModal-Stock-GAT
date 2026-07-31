@@ -18,11 +18,15 @@ jobs:
           enable-cache: true
       - name: Sync locked environment
         run: uv sync --locked --all-extras --dev
+      - name: Check lock file
+        run: uv lock --check
+      - name: Check decision and context governance
+        run: uv run python .agents/skills/maintain-project-context/scripts/check_context.py --root .
       - name: Check formatting
-        run: uv run black --check src app tests
+        run: uv run black --check src app tests scripts .agents/skills/maintain-project-context/scripts
       - name: Lint
-        run: uv run ruff check src app tests
+        run: uv run ruff check src app tests scripts .agents/skills/maintain-project-context/scripts
       - name: Type check
-        run: uv run mypy src app
+        run: uv run mypy src app scripts .agents/skills/maintain-project-context/scripts
       - name: Test
-        run: uv run pytest
+        run: uv run pytest -q

@@ -12,7 +12,10 @@ This directory contains durable, source-linked context for the project. Keep ope
   bakeoff criteria.
 - `retraining-loop.md` — U.S. EOD monitoring, drift, challenger validation, promotion, and rollback
   specification.
+- `build-governance-review.md` — audit of skill coverage, decision traceability, build parity, and
+  Obsidian freshness controls.
 - `../proposed-architecture.md` — the accepted staged direction and attention research hypothesis.
+- `../runbooks/decision-governance.md` — proposal, approval, implementation, and mirror workflow.
 - `../cleanup-plan.md` — how to reach a fresh tree without losing current work.
 
 ## Knowledge maintenance rules

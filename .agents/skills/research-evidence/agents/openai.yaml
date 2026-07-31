@@ -1,0 +1,4 @@
+interface:
+  display_name: "Research Evidence"
+  short_description: "Capture rigorous, reproducible research evidence."
+  default_prompt: "Use $research-evidence to research and record an evidence-backed project recommendation."

@@ -1,6 +1,6 @@
 # Repository Reframe Work Plan
 
-Last updated: 2026-07-17
+Last updated: 2026-07-30
 
 ## Objective
 
@@ -16,13 +16,23 @@ preserving module migration may now begin.
 ## Current checkpoint
 
 **Phase RT / RT-2 and RT-3 foundation — in progress.** RT-0 is reproducible in one Python 3.12
-uv-locked environment: 35 tests, Black, Ruff, and mypy pass. RT-1 contracts are implemented for
-monitor metrics, alerts, eligibility decisions, gates, promotion reports, and aliases. A persisted
-network-free monitor now measures data integrity, KS feature drift, and graph turnover; repeated
-breaches may create owner-review eligibility but cannot launch training. The first canonical data
-slice writes immutable bronze payloads and Pydantic/Pandera/Arrow silver EOD bars queryable in
-DuckDB. The first capability now lives under `src/marketreason/` with tested legacy shims. D-017
-remains open and gates news retention/display/training, not this price-only work.
+uv-locked environment: 41 tests, Black, Ruff, mypy, lock, and governance checks pass. RT-1 contracts
+are implemented for monitor metrics, alerts, eligibility decisions, gates, promotion reports, and
+aliases. A persisted network-free monitor now measures data integrity, KS feature drift, and graph
+turnover; repeated breaches may create owner-review eligibility but cannot launch training. The
+first canonical data slice writes immutable bronze payloads and Pydantic/Pandera/Arrow silver EOD
+bars queryable in DuckDB. The first capability now lives under `src/marketreason/` with tested
+legacy shims. D-017 remains open and gates news retention/display/training, not this price-only work.
+
+Repository development guardrails now include versioned local Codex skills for continuity, quality
+verification, research evidence, provider adapters, point-in-time evaluation, and owner-gated model
+release. Decision impact and evidence are traced through the decision register, work plan,
+implementation, verification, and handoff. This supports every phase but does not change a product,
+data, or dependency decision.
+
+A protected, one-way local Obsidian mirror exports the project hub, current status, complete decision
+register, source/decision change log, and `docs/knowledge/` notes. A read-only freshness check proves
+whether it matches the repository, which remains authoritative.
 
 ## Phase 0 — Preserve, understand, and agree
 
@@ -35,8 +45,13 @@ remains open and gates news retention/display/training, not this price-only work
 - [x] Approve retraining trigger and promotion governance (D-020).
 - [x] Record owner selections for D-001 through D-016 and D-021; retain D-017 as unresolved.
 - [x] Initialize and validate `.agents/skills/maintain-project-context` under D-010.
+- [x] Backfill a rationale/evidence/history record for every decision without inventing missing owner
+  wording; enforce decision coverage and unresolved-gate visibility with a tested checker.
+- [x] Align local and CI verification scopes and add the lock/governance checks to both.
 - [x] Bootstrap the Python 3.12 uv lock and record baseline test/lint/type-check results.
 - [x] Create an owner-approved recoverable checkpoint branch before cleanup or moves.
+- [x] Remove tracked macOS metadata after the recovery checkpoint; preserve ignored artifacts,
+  environments, caches, and structural migration targets.
 - [x] Adopt MarketReason/`marketreason` as the durable project and package identity (D-022).
 
 Exit criteria: owner approves the first build slice, environment and runtime assumptions are known,

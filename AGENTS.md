@@ -18,6 +18,9 @@ preserve while the approved tool-using mixture-of-experts (MoE) research system 
 - Record a proposal in `DECISIONS.md` with alternatives and a recommendation before asking.
 - A proposal is not an approval. Keep the status `proposed` or `owner-input-needed` until the owner
   explicitly decides.
+- Keep one summary row and one detailed record per decision ID. Preserve approval evidence,
+  rationale, alternatives, consequences, evidence, implementation state, revisit trigger, and
+  dated history; never invent owner wording.
 - Reversible implementation details may proceed when they stay inside an approved decision.
 - Do not call an attention mechanism "novel" until the prior-art and ablation gates in
   `WORKPLAN.md` are complete. Use "research hypothesis" before then.
@@ -81,8 +84,9 @@ The current fast verification commands are:
 
 ```bash
 uv run pytest -q
-uv run black --check src app tests
-uv run ruff check src app tests
-uv run mypy src app
+uv run black --check src app tests scripts .agents/skills/maintain-project-context/scripts
+uv run ruff check src app tests scripts .agents/skills/maintain-project-context/scripts
+uv run mypy src app scripts .agents/skills/maintain-project-context/scripts
 uv lock --check
+uv run python .agents/skills/maintain-project-context/scripts/check_context.py --root .
 ```

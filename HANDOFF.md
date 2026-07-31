@@ -1,8 +1,9 @@
 # Handoff
 
-Updated: 2026-07-17
+Updated: 2026-07-30
 Current phase: Phase RT / RT-2 and RT-3 foundation
 Checkpoint branch: `codex/reframe-foundation-checkpoint`, based on `bc4a947` from `main`
+Recovery checkpoint: `91beccf` preserves the audited foundation before cleanup
 Implementation checkpoints: `db4c184` (MarketReason identity), `a11826b` (first package slice),
 `dd4190f` (causal XNYS labels), and `7caf67f` (EOD completeness watermarks).
 
@@ -51,6 +52,52 @@ under D-020.
   run locally.
 - MLflow 3.14 rejects its legacy filesystem tracking backend; local defaults and the training test
   now use SQLite (`sqlite:///mlflow.db`).
+
+### Developer workflow guardrails
+
+- Added repository-local Codex skills under `.agents/skills/`: `quality-gate`, `research-evidence`,
+  `provider-adapter`, `point-in-time-evaluation`, and `model-release-governance`. They restate the
+  existing project controls; they do not approve D-017/D-023 or change D-020.
+- Audited all six repository skills, including `maintain-project-context`. Each material workflow now
+  records affected decision IDs, evidence paths, and decision impact before implementation.
+- Backfilled one complete detailed record for each of D-001 through D-023. Where exact wording for
+  an older accepted choice was unavailable, the record explicitly says it is reconstructed approval
+  evidence rather than inventing an owner quote.
+- Expanded the read-only context checker to reject missing/duplicate decision detail, invalid or
+  mismatched status, missing rationale/evidence/history, non-contiguous IDs, and unresolved gates
+  omitted from `WORKPLAN.md` or `HANDOFF.md`.
+- Aligned the documented and GitHub Actions quality ladders across application code, tests, scripts,
+  lock validation, and decision/context governance.
+- Installed these personal Codex skills for the current user profile: `security-best-practices`,
+  `security-threat-model`, `playwright`, `jupyter-notebook`, and `sentry`. They are outside the
+  repository and must be installed again on a different Codex profile/workstation.
+- All six repository skills pass the skill-creator `quick_validate.py` structural check. Their
+  default prompts were checked to use the complete `$skill-name` form.
+
+### Repository hygiene
+
+- Applied the safe hygiene portion of `docs/cleanup-plan.md` after the recoverable `91beccf`
+  checkpoint: four tracked `.DS_Store` files under `src/` were removed and remain covered by
+  `.gitignore`.
+- Preserved ignored environments, caches, artifacts, MLflow state, the notebook, and ignored cache
+  remnants under `src/adapters`, `src/domain`, and `src/interfaces`.
+- No package move, shim removal, artifact relocation, notebook archival, or other structural choice
+  was treated as cleanup. Those remain tested work-plan slices.
+
+### Obsidian project mirror
+
+- Added `scripts/sync_obsidian.py` plus `docs/runbooks/obsidian-sync.md`. The stdlib-only command
+  validates the vault, writes only fixed MarketReason paths, and refuses to overwrite notes that
+  lack its generated marker.
+- The mirror now includes the complete decision register, records changed source paths and decision
+  IDs in its update log, and exposes a non-writing `--check` mode that fails when generated notes are
+  missing, stale, or no longer sync-owned.
+- Initial synchronization created the MarketReason project hub, status, decision register, research
+  index, update log, and `docs/knowledge/` mirrors in the configured local vault. The generated
+  project metadata follows the project's America/New_York date convention.
+- The repository is authoritative. The mirror is one-way and manually refreshed with
+  `python3 scripts/sync_obsidian.py --vault-root <vault>` or
+  `MARKETREASON_OBSIDIAN_VAULT`; it has no background schedule or vault-to-repository import.
 
 ### Phase 1 first package slice
 
@@ -115,16 +162,27 @@ under D-020.
 
 ## Verification evidence
 
-All commands ran from the repository root in the uv environment:
+The governance/build review was verified on 2026-07-30 from the repository root:
 
 ```text
-.venv/bin/pytest -q                         35 passed, 6 warnings
-.venv/bin/black --check src app tests       73 files unchanged
-.venv/bin/ruff check src app tests          passed
-.venv/bin/mypy src app                      63 source files, no issues
-UV_CACHE_DIR=.uv-cache uv lock --check      229 packages resolved, lock current
-python3 .agents/skills/maintain-project-context/scripts/check_context.py --root .
-                                               accepted=20, owner-input-needed=2, superseded=1
+UV_CACHE_DIR=.uv-cache uv run pytest -q
+                                                41 passed, 6 known upstream warnings
+UV_CACHE_DIR=.uv-cache uv run black --check
+  src app tests scripts .agents/.../scripts      77 files unchanged
+UV_CACHE_DIR=.uv-cache uv run ruff check
+  src app tests scripts .agents/.../scripts      passed
+UV_CACHE_DIR=.uv-cache uv run mypy
+  src app scripts .agents/.../scripts            65 source files, no issues
+UV_CACHE_DIR=.uv-cache uv lock --check           229 packages resolved, lock current
+uv run .../check_context.py --root .             23/23 detailed decisions; passed with
+                                                15 transparent reconstruction warnings
+tests/test_context_check.py + test_obsidian_sync.py
+                                                6 focused tests passed
+skill-creator quick_validate (6 local skills)   passed
+sync_obsidian.py --dry-run                      11 protected targets validated
+sync_obsidian.py                                11 generated vault notes written
+sync_obsidian.py --check                        fresh; repository snapshot matched
+git diff --check                               passed
 ```
 
 The remaining warnings are two upstream PyTorch `torch.jit.script` deprecations and four
@@ -137,11 +195,13 @@ Docker CLI is not installed in this workspace.
 
 ## Exact next implementation sequence
 
-1. Ask the owner to select D-023. If approved, enable the build backend, editable installation,
-   wheel/sdist checks, and canonical `marketreason.*` imports; do not let this pause RT-2/RT-3.
-2. Continue RT-2: bind the observation grid to dated active/delisted security-master mappings,
+1. Continue RT-2 with `point-in-time-evaluation`: bind the observation grid to dated
+   active/delisted security-master mappings,
    persist it as a manifest-backed gold snapshot, and expose completeness/label watermarks to the
    persisted monitor.
+2. Ask the owner to select D-023 when packaging work begins. If approved, enable the build backend,
+   editable installation, wheel/sdist checks, and canonical `marketreason.*` imports; do not let
+   this pause RT-2/RT-3.
 3. Add dated provider-identifier/security-master mapping tables and corporate-action policy tests.
 4. Build the network-free free-source bakeoff harness and score preserved samples; do not add paid
    credentials or news training while D-017 is open.
@@ -185,6 +245,11 @@ Docker CLI is not installed in this workspace.
 - The single-ticker `predict` path still presents a historical label, not inference. The API name is
   potentially confusing even though the UI labels the mode.
 - D-017 blocks any assumption about professional news rights.
+- The exact owner wording for accepted D-001 through D-016 was not preserved. Their detailed
+  rationale records transparently cite reconstructed approval evidence and must not be presented as
+  new owner quotes.
+- The Obsidian mirror is local and outside Git. Its freshness is verifiable, but unrelated vault
+  content and vault-level history are not repository-controlled.
 
 ## Source map
 
@@ -198,5 +263,8 @@ Docker CLI is not installed in this workspace.
 - Python packaging research: `docs/knowledge/python-packaging.md`
 - Data stack and provider bakeoff: `docs/knowledge/professional-data-stack.md`
 - Retraining design: `docs/knowledge/retraining-loop.md`
+- Build/governance review: `docs/knowledge/build-governance-review.md`
+- Decision workflow: `docs/runbooks/decision-governance.md`
 - Operations: `docs/runbooks/retrain.md`
+- Obsidian mirror: `docs/runbooks/obsidian-sync.md`
 - Safe structural reset: `docs/cleanup-plan.md`

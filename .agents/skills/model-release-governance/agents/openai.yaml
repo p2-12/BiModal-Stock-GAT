@@ -1,0 +1,4 @@
+interface:
+  display_name: "Model Release Governance"
+  short_description: "Apply owner-gated model release controls."
+  default_prompt: "Use $model-release-governance to inspect a model candidate or prepare its owner-review evidence."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Provider Adapter"
+  short_description: "Build reliable, typed provider integrations."
+  default_prompt: "Use $provider-adapter to add or revise a market-data provider integration."
