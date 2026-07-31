@@ -10,19 +10,20 @@ leakage-safe evaluation, and a web application for exploring data, expert decisi
 graph relations, and model results.
 
 Approvals live in `DECISIONS.md`. The workspace foundation and first retraining/data control-plane
-slices are now implemented. D-022 establishes `MarketReason`/`marketreason`, so the compatibility-
-preserving module migration may now begin.
+slices are now implemented. D-022 establishes `MarketReason`/`marketreason`, and D-023 selects
+`uv_build`; the compatibility-preserving module migration is active.
 
 ## Current checkpoint
 
-**Phase RT / RT-2 and RT-3 foundation — in progress.** RT-0 is reproducible in one Python 3.12
-uv-locked environment: 41 tests, Black, Ruff, mypy, lock, and governance checks pass. RT-1 contracts
+**Phase RT / RT-3 foundation — in progress.** RT-0 is reproducible in one Python 3.12
+uv-locked environment. RT-1 contracts
 are implemented for monitor metrics, alerts, eligibility decisions, gates, promotion reports, and
 aliases. A persisted network-free monitor now measures data integrity, KS feature drift, and graph
-turnover; repeated breaches may create owner-review eligibility but cannot launch training. The
-first canonical data slice writes immutable bronze payloads and Pydantic/Pandera/Arrow silver EOD
-bars queryable in DuckDB. The first capability now lives under `src/marketreason/` with tested
-legacy shims. D-017 remains open and gates news retention/display/training, not this price-only work.
+turnover; canonical gold lineage is required before repeated breaches may create owner-review
+eligibility. RT-2 now derives a cutoff-visible active/delisted universe, writes immutable
+bronze/silver/gold Parquet and manifests, and exposes completeness/label-maturity watermarks.
+MarketReason is installable through `uv_build`, with canonical imports and tested legacy shims.
+D-017 remains open and gates news retention/display/training, not this price-only work.
 
 Repository development guardrails now include versioned local Codex skills for continuity, quality
 verification, research evidence, provider adapters, point-in-time evaluation, and owner-gated model
@@ -92,9 +93,9 @@ Work items:
   specific acceleration groups wait for measured runtime requirements.
 - [x] Move retraining contracts and monitoring behavior under `src/marketreason/`; retain tested,
   identity-preserving `src.retraining` compatibility imports.
-- [ ] Enable editable installation and canonical `marketreason.*` imports after the owner selects
-  D-023; require all shipped modules to shed transitional `src.*` dependencies before a clean-wheel
-  gate can pass.
+- [x] Enable editable installation and canonical `marketreason.*` imports through the owner-selected
+  `uv_build`; all shipped package modules are free of transitional `src.*` dependencies, and a
+  clean-wheel import gate passes.
 - [ ] Move code by capability with compatibility shims; do not perform a single untestable big-bang
   rewrite.
 
@@ -116,17 +117,20 @@ UI, and exit-criteria design lives in `docs/knowledge/retraining-loop.md`.
   model-alias, and serving-pointer contracts.
 - [x] RT-1 evidence: Pydantic v2 control-plane contracts plus typed bundle descriptor,
   candidate-specific approval, and serving-pointer contracts have network-free tests.
-- [ ] RT-2: create reproducible U.S. EOD reference/current datasets, label-maturity watermarks, and
+- [x] RT-2: create reproducible U.S. EOD reference/current datasets, label-maturity watermarks, and
   point-in-time joins; remove causal backward fill before trusting monitor output.
 - [x] RT-2 partial: add immutable content-addressed bronze payloads, secret-redacted request
   manifests, stable issuer/listing identity, causal evidence times, explicit Arrow Parquet schema,
   Pandera checks, DuckDB availability-cutoff queries, and hash-bearing silver manifests.
 - [x] RT-2 causal/session slice: remove every runtime `bfill()` from OHLCV ingestion and feature
   preparation; resolve labels through XNYS and require the exact expected session rather than
-  advancing over missing provider data. Per-feature observation masks and gold snapshots remain.
+  advancing over missing provider data.
 - [x] RT-2 completeness slice: expand cutoff-visible bars into an explicit XNYS listing/session
   observation grid; reject ambiguous duplicates and compute contiguous-completeness plus 30-day
-  label-maturity watermarks. Point-in-time active-universe mappings and gold persistence remain.
+  label-maturity watermarks.
+- [x] RT-2 gold/security-master slice: persist revisioned listing/provider mappings, derive
+  cutoff-visible IPO/delist/ticker-reuse universes, materialize deterministic raw-price gold
+  Parquet/manifests, and require verified gold coverage before monitor eligibility.
 - [ ] RT-3: replace synthetic `/monitor/live` values and mean-only drift helpers with persisted data,
   feature, prediction, graph, delayed-performance, and operational metrics.
 - [x] RT-3 partial: remove the synthetic confidence series; persist immutable data-integrity, KS
@@ -163,7 +167,7 @@ is atomic and owner-authorized; and the prior champion can be restored and smoke
   deterministic calculations, retrieval, and leakage-safe backtests.
 - [ ] Add timeouts, bounded retries, rate-limit handling, caching, circuit breakers, and explicit
   degraded results.
-- [ ] Extend the implemented bronze/silver EOD foundation into versioned gold snapshots and
+- [x] Extend the implemented bronze/silver EOD foundation into versioned gold snapshots and
   security-master/provider-mapping tables; keep Arrow/Parquet, DuckDB, Pandera, and manifests.
 - [ ] Replace generic business-day and backward-fill assumptions with exchange calendars, explicit
   missingness masks, causal imputation policies, and tests for active/delisted universe behavior.

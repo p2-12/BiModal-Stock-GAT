@@ -1,23 +1,20 @@
 # Python Packaging and Import Migration
 
 Last researched: 2026-07-17
-Status: D-023 recommendation awaiting owner decision
+Status: D-023 accepted and implemented on 2026-07-30
+
+Implementation update, 2026-07-30: the owner approved `uv_build>=0.11.26,<0.12`. The project now
+installs editably as `marketreason`, builds a wheel and sdist containing only the intended package,
+and imports every shipped submodule from a clean wheel environment outside the repository.
+Packaged modules no longer import transitional `src.*` code; legacy application paths re-export
+canonical contract, storage, and monitoring objects where compatibility is required.
 
 ## Current repository state
 
-The distribution is named `marketreason`, and the first canonical code lives at
-`src/marketreason/`. The project still sets `[tool.uv] package = false`, so uv installs dependencies
-but not the project itself. Runtime code therefore imports `src.marketreason.*`, while the legacy
-`src.retraining.*` paths re-export identical objects.
-
-This is an intentional transition state. The target is an editable/installable src-layout package
-whose public import is `marketreason.*`; the legacy `src.*` application remains available while
-capabilities migrate and tests prove compatibility.
-
-The migrated monitor still consumes `src.data.graph_dataset`, `src.data.graph_utils`, and
-`src.data.price_features`. A wheel containing only `marketreason` would therefore not yet be
-standalone. Build-backend approval can enable the packaging configuration and dependency-light
-contract imports, but clean wheel installation remains an explicit migration gate.
+The distribution is named `marketreason`, with canonical code under `src/marketreason/` and
+top-level `marketreason.*` imports. `uv sync` installs it editably. The legacy `src.*` application
+remains available while capabilities migrate, but package modules use package-owned protocols,
+feature names, and NumPy graph monitoring rather than importing legacy code.
 
 ## Source-backed findings
 
@@ -32,20 +29,9 @@ contract imports, but clean wheel installation remains an explicit migration gat
 - Hatchling can explicitly package `src/marketreason` and provides custom build hooks when more
   flexible build behavior is needed. Source: [Hatch build configuration](https://hatch.pypa.io/1.10/config/build/).
 
-## Project recommendation
+## Implemented project decision
 
-Select `uv_build` for the first installable MarketReason package. This is a project recommendation,
-not an accepted decision. The current package is pure Python, uv is already authoritative, and the
-backend's single-module validation is useful during migration because it prevents legacy packages
-from entering the wheel by accident.
-
-After approval:
-
-1. Add a bounded `uv_build` requirement and backend to `pyproject.toml`.
-2. Remove `[tool.uv] package = false` and refresh the lock/environment.
-3. Change dependency-clean canonical imports from `src.marketreason.*` to `marketreason.*`; retain
-   legacy shims.
-4. Migrate or invert remaining `src.*` dependency edges before declaring the wheel standalone.
-5. Add editable-import, wheel-content, clean-install, and CLI/API smoke checks.
-6. Revisit Hatchling or a native-extension backend only if custom build hooks or compiled project
-   modules become necessary.
+D-023 selects `uv_build` for the pure-Python package. `pyproject.toml`, `uv.lock`, editable imports,
+wheel/sdist contents, legacy object-identity shims, and clean-wheel imports provide implementation
+evidence. Revisit Hatchling or a native-extension backend only if custom build hooks, compiled
+extensions, or a package layout unsupported by `uv_build` become necessary.

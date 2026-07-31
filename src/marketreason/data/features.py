@@ -1,0 +1,35 @@
+"""Stable names for the legacy quantitative feature contract."""
+
+PRICE_FEATURE_NAMES = [
+    "Log_Ret_1",
+    "Log_Ret_5",
+    "Log_Ret_10",
+    "Mom_20",
+    "Mom_60",
+    "RV_10",
+    "RV_20",
+    "RV_60",
+    "Downside_RV_20",
+    "Z_Close_20",
+    "Z_Close_60",
+    "EMA_Ratio_12_26",
+    "MACD",
+    "MACD_Signal",
+    "MACD_Hist",
+    "TrueRange",
+    "ATR_14",
+    "HL_Range",
+    "OC_Range",
+    "Log_Vol_Change",
+    "Vol_Z_20",
+    "RSI_14",
+    "StochK_14",
+    "StochD_14",
+    "BB_Pos_20",
+    "MKT_RV_20",
+    "MKT_Trend_60",
+    "MKT_Drawdown_126",
+    "MKT_RelVol_20_126",
+]
+
+__all__ = ["PRICE_FEATURE_NAMES"]

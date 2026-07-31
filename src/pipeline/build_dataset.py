@@ -8,11 +8,11 @@ from pathlib import Path
 
 import torch
 
+from marketreason.data.sessions import XNYS_LABEL_RULE_V1
 from src.config import load_config
 from src.data.build_arrays import build_graph_arrays
 from src.data.graph_dataset import GraphSnapshotDataset, save_graph_arrays
 from src.data.price_features import FEATURE_COLS
-from src.marketreason.data.sessions import XNYS_LABEL_RULE_V1
 
 
 def _split_tickers(raw: str) -> list[str]:

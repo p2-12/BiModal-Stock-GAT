@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-from src.marketreason.data.sessions import label_session
+from marketreason.data.sessions import label_session
 
 from .graph_dataset import GraphArrays
 from .news import (

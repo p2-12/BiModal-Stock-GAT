@@ -1,9 +1,9 @@
 import numpy as np
 import pandas as pd
 
+from marketreason.data.sessions import label_session
 from src.data import build_arrays
 from src.data.price_features import FEATURE_COLS, compute_regime_features, engineer_features
-from src.marketreason.data.sessions import label_session
 
 
 def _ohlcv(index: pd.DatetimeIndex) -> pd.DataFrame:

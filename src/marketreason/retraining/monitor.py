@@ -5,14 +5,12 @@ import os
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Protocol
 
 import numpy as np
 
-from src.data.graph_dataset import GraphArrays
-from src.data.graph_utils import corr_graph_topk
-from src.data.price_features import FEATURE_COLS
-from src.marketreason.contracts.retraining import (
+from marketreason.contracts.data import GoldSnapshotReference
+from marketreason.contracts.retraining import (
     AlertSeverity,
     DriftAlert,
     EligibilityRule,
@@ -26,6 +24,13 @@ from src.marketreason.contracts.retraining import (
     RetrainState,
     TimeWindow,
 )
+from marketreason.data.features import PRICE_FEATURE_NAMES
+
+
+class GraphArrayView(Protocol):
+    price: np.ndarray
+    dates: list[str]
+    tickers: list[str]
 
 
 class MonitoringError(RuntimeError):
@@ -80,15 +85,22 @@ def _status(
 
 
 def _edge_set(
-    arrays: GraphArrays, indices: range, topk: int, corr_window: int
+    arrays: GraphArrayView, indices: range, topk: int, corr_window: int
 ) -> set[tuple[int, int]]:
     edges: set[tuple[int, int]] = set()
     for index in indices:
         price = arrays.price[index]
         window = min(corr_window, price.shape[1])
-        edge_index, _ = corr_graph_topk(price[:, -window:, 0], topk=topk, use_abs=True)
-        for source, target in edge_index.T.tolist():
-            edges.add((int(source), int(target)))
+        returns = np.asarray(price[:, -window:, 0], dtype=float)
+        correlation = np.corrcoef(returns)
+        correlation = np.nan_to_num(correlation, nan=0.0, posinf=0.0, neginf=0.0)
+        for source in range(correlation.shape[0]):
+            order = np.argsort(-np.abs(correlation[source]))
+            for target_value in [value for value in order if value != source][:topk]:
+                target = int(target_value)
+                edges.add((source, target))
+                edges.add((target, source))
+            edges.add((source, source))
     return edges
 
 
@@ -118,13 +130,14 @@ def _previous_alerts(report: MonitoringReport | None) -> dict[str, DriftAlert]:
 
 
 def generate_monitoring_report(
-    arrays: GraphArrays,
+    arrays: GraphArrayView,
     *,
     dataset_path: str | Path,
     dataset_sha256: str,
     dataset_version: str,
     policy: MonitoringPolicy | None = None,
     previous_report: MonitoringReport | None = None,
+    gold_snapshot: GoldSnapshotReference | None = None,
     topk: int = 6,
     corr_window: int = 60,
 ) -> MonitoringReport:
@@ -134,9 +147,10 @@ def generate_monitoring_report(
         raise MonitoringError(
             f"monitoring requires {required_snapshots} snapshots, found {len(arrays.dates)}"
         )
-    if arrays.price.shape[-1] != len(FEATURE_COLS):
+    if arrays.price.shape[-1] != len(PRICE_FEATURE_NAMES):
         raise MonitoringError(
-            f"feature dimension {arrays.price.shape[-1]} does not match {len(FEATURE_COLS)} names"
+            f"feature dimension {arrays.price.shape[-1]} does not match "
+            f"{len(PRICE_FEATURE_NAMES)} names"
         )
 
     current_stop = len(arrays.dates)
@@ -153,6 +167,7 @@ def generate_monitoring_report(
             dataset_version,
             policy.policy_version,
             current_window.end_at_utc.isoformat(),
+            gold_snapshot.manifest_sha256 if gold_snapshot is not None else "legacy-unverified",
         ]
     )
     report_id = hashlib.sha256(report_seed.encode()).hexdigest()[:24]
@@ -186,7 +201,7 @@ def generate_monitoring_report(
         )
     )
 
-    for feature_index, feature_name in enumerate(FEATURE_COLS):
+    for feature_index, feature_name in enumerate(PRICE_FEATURE_NAMES):
         value = _ks_statistic(
             reference_latest[..., feature_index], current_latest[..., feature_index]
         )
@@ -271,7 +286,67 @@ def generate_monitoring_report(
             )
         )
 
-    data_integrity_ok = metrics[0].status is not MetricStatus.FAIL
+    finite_data_ok = metrics[0].status is not MetricStatus.FAIL
+    data_integrity_ok = finite_data_ok
+    lineage_verified = False
+    lineage_reason = "canonical gold snapshot was not supplied"
+    if gold_snapshot is not None:
+        complete_through = gold_snapshot.completeness.complete_through_session
+        current_end = current_window.end_at_utc.date()
+        reference_start = reference_window.start_at_utc.date()
+        lineage_verified = (
+            gold_snapshot.validation_status == "passed"
+            and gold_snapshot.dataset_version == dataset_version
+            and gold_snapshot.completeness.start_session <= reference_start
+            and complete_through is not None
+            and complete_through >= current_end
+        )
+        lineage_reason = (
+            "canonical gold snapshot covers the complete monitoring windows"
+            if lineage_verified
+            else "canonical gold snapshot is invalid, mismatched, or incomplete for the windows"
+        )
+        completeness_ratio = (
+            gold_snapshot.completeness.observed_rows / gold_snapshot.completeness.expected_rows
+        )
+        gold_metric = MonitorMetric(
+            metric_id=_metric_id(report_seed, "data.gold_completeness_ratio"),
+            name="data.gold_completeness_ratio",
+            layer=MetricLayer.DATA_HEALTH,
+            entity_scope="expected_session_listing_rows",
+            reference_window=reference_window,
+            current_window=current_window,
+            value=completeness_ratio,
+            warning_threshold=1.0,
+            failure_threshold=0.999999,
+            direction=MetricDirection.LOWER_IS_WORSE,
+            status=MetricStatus.PASS if lineage_verified else MetricStatus.FAIL,
+            reasons=[lineage_reason],
+            dataset_version=dataset_version,
+            computed_at_utc=computed_at,
+        )
+        metrics.insert(1, gold_metric)
+        if gold_metric.status is MetricStatus.FAIL:
+            previous = prior_alerts.get(gold_metric.name)
+            persistence = (previous.persistence_count + 1) if previous is not None else 1
+            alerts.append(
+                DriftAlert(
+                    alert_id=hashlib.sha256(
+                        f"{gold_metric.metric_id}:{persistence}".encode()
+                    ).hexdigest()[:24],
+                    metric_id=gold_metric.metric_id,
+                    metric_name=gold_metric.name,
+                    status=MetricStatus.FAIL,
+                    severity=AlertSeverity.CRITICAL,
+                    persistence_count=persistence,
+                    first_observed_at_utc=(
+                        previous.first_observed_at_utc if previous is not None else computed_at
+                    ),
+                    last_observed_at_utc=computed_at,
+                    message=f"{gold_metric.name} failed canonical lineage verification",
+                )
+            )
+        data_integrity_ok = data_integrity_ok and lineage_verified
     enough_current = current_window.sample_count >= policy.minimum_current_observations
     persistent_failed_features = [
         alert
@@ -283,11 +358,16 @@ def generate_monitoring_report(
     persistent_drift = len(persistent_failed_features) >= policy.minimum_failed_features
 
     action: Literal["continue_monitoring", "review_challenger_launch", "repair_or_backfill_data"]
-    if not data_integrity_ok:
+    if not finite_data_ok or (gold_snapshot is not None and not lineage_verified):
         new_state = RetrainState.QUARANTINED
         eligible = False
         action = "repair_or_backfill_data"
         reason = "current data failed integrity checks; retraining is prohibited"
+    elif gold_snapshot is None:
+        new_state = RetrainState.OBSERVE
+        eligible = False
+        action = "continue_monitoring"
+        reason = "legacy graph-only monitoring is unverified and cannot create eligibility"
     elif enough_current and persistent_drift:
         new_state = RetrainState.ELIGIBLE
         eligible = True
@@ -323,6 +403,11 @@ def generate_monitoring_report(
                 reason="finite-ratio failure quarantines the batch",
             ),
             EligibilityRule(
+                rule_id="canonical_gold_lineage",
+                passed=lineage_verified,
+                reason=lineage_reason,
+            ),
+            EligibilityRule(
                 rule_id="minimum_current_observations",
                 passed=enough_current,
                 reason=(
@@ -349,6 +434,8 @@ def generate_monitoring_report(
         dataset_path=str(Path(dataset_path).resolve()),
         dataset_sha256=dataset_sha256,
         dataset_version=dataset_version,
+        gold_snapshot=gold_snapshot,
+        data_lineage_verified=lineage_verified,
         policy=policy,
         reference_window=reference_window,
         current_window=current_window,

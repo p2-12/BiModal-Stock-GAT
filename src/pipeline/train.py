@@ -10,10 +10,10 @@ import torch
 import torch.nn.functional as F
 from torch_geometric.loader import DataLoader
 
+from marketreason.data.sessions import XNYS_LABEL_RULE_V1
 from src.config import load_config
 from src.data.artifact_manifest import ArtifactManifest
 from src.data.price_features import FEATURE_COLS
-from src.marketreason.data.sessions import XNYS_LABEL_RULE_V1
 from src.pipeline.common import build_model, current_git_commit, load_dataset
 from src.services.logging import get_logger, new_trace_id
 from src.train.baselines import run_tabular_baselines

@@ -2,15 +2,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from enum import Enum
 from typing import Mapping, Optional
 
-
-class QualityFlag(str, Enum):
-    VERIFIED = "verified"
-    ESTIMATED = "estimated"
-    LOW_CONFIDENCE = "low_confidence"
-    STALE = "stale"
+from marketreason.contracts.data import QualityFlag
 
 
 @dataclass(frozen=True)

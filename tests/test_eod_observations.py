@@ -3,12 +3,12 @@ import datetime as dt
 import pandas as pd
 import pytest
 
-from src.marketreason.data.observations import (
+from marketreason.data.observations import (
     ObservationGridError,
     build_eod_observation_grid,
     eod_completeness_report,
 )
-from src.marketreason.data.sessions import label_session, sessions_in_range
+from marketreason.data.sessions import label_session, sessions_in_range
 
 
 def _bars(

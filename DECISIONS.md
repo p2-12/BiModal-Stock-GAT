@@ -15,8 +15,8 @@ tradeoffs, but must not convert a proposal into a decision without explicit owne
 
 Owner selections recorded on 2026-07-17 are shown in bold and marked `accepted`. D-017 was
 intentionally left unresolved and remains `owner-input-needed`. D-022 supersedes the temporary
-project label in D-006. D-023 asks the owner to select the package build backend; it does not block
-source migration or RT-2/RT-3 work.
+project label in D-006. On 2026-07-30 the owner approved the RT-2 implementation plan, including
+`uv_build` as the package backend in D-023.
 
 | ID | Decision | Recommendation | Alternatives | Status |
 | --- | --- | --- | --- | --- |
@@ -42,7 +42,7 @@ source migration or RT-2/RT-3 work.
 | D-020 | Retraining trigger and promotion governance | **Automate monitoring/eligibility; require owner action for challenger launch and champion promotion** | Fully manual loop; automated retraining/promotion | accepted |
 | D-021 | Python runtime baseline | **Move the locked environment, CI, and containers to Python 3.12 with current mutually compatible package versions and preserve compatibility through the lock file and verification suite** | Retain Python 3.10; use Python 3.11 first | accepted |
 | D-022 | Durable project/package identity | **Use `MarketReason` as the project name and `marketreason` as the distribution/import package** | Market Evidence Lab; Market Expert Mesh; retain the temporary label | accepted |
-| D-023 | Python build backend | Use `uv_build` for the pure-Python `marketreason` distribution and revisit if native extensions or custom build hooks become necessary | Hatchling for flexible build hooks; Setuptools for the broadest legacy ecosystem | owner-input-needed |
+| D-023 | Python build backend | **Use `uv_build` for the pure-Python `marketreason` distribution and revisit if native extensions or custom build hooks become necessary** | Hatchling for flexible build hooks; Setuptools for the broadest legacy ecosystem | accepted |
 
 ## Detailed decision records
 
@@ -505,15 +505,19 @@ preserved, the approval-evidence field says so explicitly.
 - History: Proposed and deliberately left unresolved on 2026-07-17; detailed record added on
   2026-07-30 without changing status.
 
+## Accepted after initial proposal
+
 ### D-023: Python package build backend
 
-- Status: owner-input-needed
-- Date proposed: 2026-07-17
-- Approval evidence: No backend has been approved; `[tool.uv] package = false` preserves the gate.
+- Status: accepted
+- Date: 2026-07-30
+- Owner statement: “PLEASE IMPLEMENT THIS PLAN,” referring to the supplied “Next Build Phase:
+  Point-in-Time EOD Gold Dataset” plan whose first implementation change selects
+  `uv_build>=0.11.26,<0.12` and records D-023 as accepted.
 - Context: The first modules now live under `src/marketreason/`, but `[tool.uv] package = false`
   intentionally prevents editable installation and the final top-level `marketreason` import. A
   PEP 517 backend is required to build and install the distribution from the approved src layout.
-- Recommendation: Select `uv_build`. MarketReason is currently pure Python, the repository already
+- Decision: Select `uv_build`. MarketReason is currently pure Python, the repository already
   standardizes on uv, and uv's backend defaults to the exact `src/marketreason/` layout while
   validating that only the intended module is packaged.
 - Rationale: `uv_build` is the narrowest fit for the approved toolchain and current pure-Python src
@@ -525,11 +529,13 @@ preserved, the approval-evidence field says so explicitly.
   for dependency-clean modules. A clean wheel remains gated until shipped modules no longer import
   transitional `src.*` code. The decision does not add runtime dependencies or publish to PyPI.
 - Evidence: `docs/knowledge/python-packaging.md` and the current `pyproject.toml`.
-- Implementation evidence: The first canonical modules exist, but packaging remains disabled and no
-  wheel is claimed.
+- Implementation evidence: The approved RT-2 work enables the backend, editable installation,
+  canonical imports, and package-build verification; completion evidence is recorded in
+  `HANDOFF.md`.
 - Revisit when: The project adds compiled extension modules, custom build steps, or a workspace
   layout the selected backend cannot express cleanly.
-- History: Proposed on 2026-07-17 and remains owner-input-needed.
+- History: Proposed on 2026-07-17; accepted by explicit owner implementation direction on
+  2026-07-30.
 
 ## Decision record template
 

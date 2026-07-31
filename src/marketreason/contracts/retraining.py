@@ -9,6 +9,7 @@ from typing import Literal
 from pydantic import AwareDatetime, Field, field_validator, model_validator
 
 from .base import ContractModel
+from .data import GoldSnapshotReference
 
 
 class MetricLayer(str, Enum):
@@ -165,12 +166,14 @@ class RetrainDecision(ContractModel):
 
 
 class MonitoringReport(ContractModel):
-    schema_version: Literal[1] = 1
+    schema_version: Literal[1, 2] = 2
     report_id: str = Field(min_length=1)
     generated_at_utc: AwareDatetime
     dataset_path: str = Field(min_length=1)
     dataset_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     dataset_version: str = Field(min_length=1)
+    gold_snapshot: GoldSnapshotReference | None = None
+    data_lineage_verified: bool = False
     policy: MonitoringPolicy
     reference_window: TimeWindow
     current_window: TimeWindow

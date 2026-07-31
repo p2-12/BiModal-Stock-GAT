@@ -4,14 +4,15 @@ import argparse
 import json
 from pathlib import Path
 
-from src.data.graph_dataset import load_graph_arrays
-from src.marketreason.contracts.retraining import MonitoringPolicy
-from src.marketreason.retraining.monitor import (
+from marketreason.contracts.retraining import MonitoringPolicy
+from marketreason.data.gold import gold_snapshot_reference
+from marketreason.retraining.monitor import (
     generate_monitoring_report,
     load_monitoring_report,
     persist_monitoring_report,
     sha256_file,
 )
+from src.data.graph_dataset import load_graph_arrays
 
 
 def main() -> None:
@@ -27,6 +28,16 @@ def main() -> None:
     parser.add_argument("--minimum-failed-features", type=int, default=2)
     parser.add_argument("--topk", type=int, default=6)
     parser.add_argument("--corr-window", type=int, default=60)
+    lineage = parser.add_mutually_exclusive_group(required=True)
+    lineage.add_argument(
+        "--gold-manifest",
+        help="Validated canonical gold manifest covering the monitoring windows.",
+    )
+    lineage.add_argument(
+        "--legacy-unverified",
+        action="store_true",
+        help="Compute graph-only metrics without permitting retraining eligibility.",
+    )
     args = parser.parse_args()
 
     output = Path(args.output)
@@ -44,6 +55,9 @@ def main() -> None:
         dataset_version=args.dataset_version,
         policy=policy,
         previous_report=previous,
+        gold_snapshot=(
+            gold_snapshot_reference(args.gold_manifest) if args.gold_manifest is not None else None
+        ),
         topk=args.topk,
         corr_window=args.corr_window,
     )

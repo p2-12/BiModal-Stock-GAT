@@ -6,8 +6,8 @@ import pyarrow.parquet as parquet
 import pytest
 from pydantic import ValidationError
 
-from src.data.canonical.contracts import EvidenceTimes, RightsClass, SecurityIdentity
-from src.data.canonical.storage import (
+from marketreason.data.canonical.contracts import EvidenceTimes, RightsClass, SecurityIdentity
+from marketreason.data.canonical.storage import (
     BAR_ARROW_SCHEMA,
     canonicalize_ohlcv,
     query_silver_bars,

@@ -12,9 +12,14 @@ Implementation update, 2026-07-17: the Python 3.12 uv core now includes Pydantic
 is an optional benchmark extra. `src/data/canonical/` implements a network-free price slice with
 content-addressed bronze objects, redacted request manifests, stable issuer/listing IDs, causal
 effective/available/retrieved timestamps, explicit Arrow silver-bar schema, Pandera checks, DuckDB
-availability-cutoff queries, and hash-bearing manifests. Gold snapshots, security-master mapping
-tables, corporate actions, HTTPX adapters, exchange-session migration, and the provider bakeoff
-remain open.
+availability-cutoff queries, and hash-bearing manifests.
+
+RT-2 completion update, 2026-07-30: `marketreason.data.security_master` now selects cutoff-visible
+record revisions, rejects ambiguous/overlapping mappings, preserves ticker reuse and symbol changes,
+and expands inclusive listing validity into the expected XNYS session universe.
+`marketreason.data.gold` materializes that universe with cutoff-visible raw EOD bars into
+deterministic Parquet, completeness evidence, and a hash-bearing manifest. Corporate-action
+ingestion, HTTPX adapter migration, and the provider bakeoff remain open.
 
 ## Purpose and decision boundary
 
@@ -295,15 +300,16 @@ evidence-backed scorecard into this knowledge base before selecting a provider w
 
 ## Recommended implementation sequence
 
-Implementation update, 2026-07-17: runtime OHLCV/feature backward fill is removed, label dates
+Implementation update, 2026-07-30: runtime OHLCV/feature backward fill is removed, label dates
 resolve through XNYS with an exact-observation requirement, and a cutoff-aware session/listing grid
-now preserves explicit missing observations and contiguous completeness/label-maturity watermarks.
-Point-in-time active-universe derivation and gold persistence remain open.
+preserves explicit missing observations and contiguous completeness/label-maturity watermarks.
+Point-in-time active-universe derivation and deterministic gold persistence are implemented with
+network-free fixtures.
 
 1. Freeze provider-agnostic Pydantic records and the Arrow/Pandera schemas; include identity and dual
    time before adding features.
-2. Connect the observation grid to point-in-time listing validity and gold persistence. Extend the
-   implemented leading-gap/holiday/cutoff tests before altering the provider.
+2. Extend the implemented point-in-time listing validity and gold-persistence slice only when a
+   provider bakeoff supplies scored identity/correction evidence.
 3. Build immutable raw-object and manifest writers; convert existing Stooq/Alpha Vantage/SEC/GDELT
    clients into fixtures behind the new adapter interface.
 4. Implement one price candidate and SEC EDGAR end to end into bronze/silver/gold Parquet; query it

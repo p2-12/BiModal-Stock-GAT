@@ -6,7 +6,7 @@ from datetime import datetime
 
 import pandas as pd
 
-from src.marketreason.contracts.data import EodCompletenessReport
+from marketreason.contracts.data import EodCompletenessReport
 
 from .sessions import DEFAULT_MARKET_CALENDAR, label_session, sessions_in_range
 
@@ -27,7 +27,8 @@ def _aware_cutoff(value: datetime | pd.Timestamp) -> pd.Timestamp:
 def build_eod_observation_grid(
     bars: pd.DataFrame,
     *,
-    expected_listing_ids: list[str],
+    expected_listing_ids: list[str] | None = None,
+    expected_observations: pd.DataFrame | None = None,
     start_session: str | pd.Timestamp,
     end_session: str | pd.Timestamp,
     available_cutoff_utc: datetime | pd.Timestamp,
@@ -41,16 +42,44 @@ def build_eod_observation_grid(
     missing_columns = REQUIRED_BAR_COLUMNS.difference(bars.columns)
     if missing_columns:
         raise ObservationGridError(f"bars missing required columns: {sorted(missing_columns)}")
-    listing_ids = list(dict.fromkeys(str(value) for value in expected_listing_ids))
-    if not listing_ids:
-        raise ObservationGridError("expected_listing_ids must not be empty")
-    if len(listing_ids) != len(expected_listing_ids):
-        raise ObservationGridError("expected_listing_ids must be unique")
+    if (expected_listing_ids is None) == (expected_observations is None):
+        raise ObservationGridError(
+            "provide exactly one of expected_listing_ids or expected_observations"
+        )
 
     cutoff = _aware_cutoff(available_cutoff_utc)
     sessions = sessions_in_range(start_session, end_session, calendar_name=calendar_name)
     if sessions.empty:
         raise ObservationGridError("requested range contains no market sessions")
+
+    if expected_observations is None:
+        assert expected_listing_ids is not None
+        listing_ids = list(dict.fromkeys(str(value) for value in expected_listing_ids))
+        if not listing_ids:
+            raise ObservationGridError("expected_listing_ids must not be empty")
+        if len(listing_ids) != len(expected_listing_ids):
+            raise ObservationGridError("expected_listing_ids must be unique")
+        expected = pd.MultiIndex.from_product(
+            [sessions, listing_ids], names=["session_date", "listing_id"]
+        ).to_frame(index=False)
+    else:
+        expected_required = {"session_date", "listing_id"}
+        missing_expected = expected_required.difference(expected_observations.columns)
+        if missing_expected:
+            raise ObservationGridError(
+                f"expected observations missing required columns: {sorted(missing_expected)}"
+            )
+        expected = expected_observations.copy()
+        expected["session_date"] = pd.to_datetime(expected["session_date"]).dt.normalize()
+        expected["listing_id"] = expected["listing_id"].astype(str)
+        expected = expected[expected["session_date"].isin(sessions)].copy()
+        if expected.empty:
+            raise ObservationGridError("expected observations contain no requested sessions")
+        if expected.duplicated(["session_date", "listing_id"]).any():
+            raise ObservationGridError(
+                "expected observations contain duplicate session/listing pairs"
+            )
+        listing_ids = sorted(expected["listing_id"].unique().tolist())
 
     visible = bars.copy()
     visible["listing_id"] = visible["listing_id"].astype(str)
@@ -72,9 +101,6 @@ def build_eod_observation_grid(
         )
         raise ObservationGridError(f"multiple cutoff-visible bars for listing/session: {keys}")
 
-    expected = pd.MultiIndex.from_product(
-        [sessions, listing_ids], names=["session_date", "listing_id"]
-    ).to_frame(index=False)
     visible["_observed"] = True
     grid = expected.merge(visible, on=["session_date", "listing_id"], how="left", sort=True)
     grid["observed"] = grid.pop("_observed").eq(True)
@@ -113,9 +139,7 @@ def eod_completeness_report(
 
     sessions = pd.DatetimeIndex(pd.to_datetime(grid["session_date"]).unique()).sort_values()
     listing_ids = sorted(grid["listing_id"].astype(str).unique().tolist())
-    expected_rows = len(sessions) * len(listing_ids)
-    if len(grid) != expected_rows:
-        raise ObservationGridError("grid is not a complete session/listing cross product")
+    expected_rows = len(grid)
 
     completeness = grid.groupby("session_date", sort=True)["observed"].all().reindex(sessions)
     incomplete_sessions = [

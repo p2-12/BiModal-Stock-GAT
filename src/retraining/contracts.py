@@ -1,11 +1,11 @@
 """Compatibility imports for the legacy ``src.retraining.contracts`` path.
 
-New code should import these contracts from ``src.marketreason.contracts.retraining``. This module
+New code should import these contracts from ``marketreason.contracts.retraining``. This module
 will remain until all legacy ``src.*`` entrypoints have migrated and downstream callers have had a
 deprecation window.
 """
 
-from src.marketreason.contracts.retraining import (
+from marketreason.contracts.retraining import (
     AlertSeverity,
     ContractModel,
     DriftAlert,

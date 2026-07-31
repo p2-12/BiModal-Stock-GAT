@@ -46,10 +46,10 @@ The core includes Pydantic/Pandera, Arrow/Parquet, DuckDB, HTTPX/Tenacity, and e
 Optional groups isolate model, web, agent/telemetry, performance-benchmark, and developer packages.
 `requirements.txt` remains only as a legacy compatibility list.
 
-The first package-migration slice places retraining contracts and monitoring behavior under
-`src/marketreason/`. Existing `src.retraining` imports are tested compatibility shims. The final
-top-level `marketreason` import and wheel/editable installation wait for the owner to select the
-build backend in D-023.
+D-023 selects `uv_build`, so `uv sync` installs the pure-Python `marketreason` distribution
+editably from `src/marketreason/`. Canonical data, point-in-time, and monitoring APIs now use
+top-level `marketreason.*` imports; tested `src.data.canonical` and `src.retraining` shims preserve
+the legacy application while capabilities migrate.
 
 ### Codex development guardrails
 
@@ -274,25 +274,45 @@ Generate a network-free report from a fixed graph artifact:
 uv run python -m src.pipeline.monitor \
   --dataset artifacts/graph_arrays.npz \
   --dataset-version stooq_30d_v1_20260528 \
+  --gold-manifest artifacts/datasets/gold/eod_observations/<version>/<snapshot>/manifest.json \
   --output artifacts/monitoring/latest.json
 ```
 
 The monitor records finite-data integrity, per-feature two-sample KS distance, and graph-edge
-turnover across fixed reference/current windows. Repeated breaches can mark a challenger as
-`eligible`, but cannot launch training or promote it. Thresholds are labeled
+turnover across fixed reference/current windows. A validated gold manifest must cover those windows
+before repeated breaches can mark a challenger as `eligible`; `--legacy-unverified` permits
+graph-only inspection but never eligibility. Incomplete or mismatched canonical data is
+quarantined. Thresholds are labeled
 `bootstrap-v1-uncalibrated` until historical calibration is completed. `/monitor/live` and the
-Streamlit Sources & Monitor tab read this persisted report; they no longer emit synthetic drift.
+Streamlit Sources & Monitor tab read the persisted report, including completeness and label-maturity
+watermarks; they no longer emit synthetic drift.
 
 ### Canonical data foundation
 
-`src/data/canonical/` provides the first professional data slice: content-addressed immutable bronze
-payloads, secret-redacted request manifests, stable issuer/listing IDs, effective/available/retrieved
-times, and validated silver EOD Parquet with DuckDB point-in-time queries. Its rights class defaults
-to `unknown`; do not retain, display, redistribute, or train on news until D-017 is decided.
+`marketreason.data.canonical` provides content-addressed immutable bronze payloads,
+secret-redacted request manifests, typed silver EOD Parquet, and DuckDB cutoff queries.
+`marketreason.data.security_master` persists revisioned listing/provider mappings and derives the
+historical active/delisted universe from inclusive listing validity and `available_at`.
+`marketreason.data.gold` then writes a deterministic gold Parquet grid plus completeness report and
+hash-bearing manifest. Missing expected bars remain null with `observed=false`; they are never
+imputed.
 
-`src/marketreason/data/observations.py` can expand cutoff-visible silver bars into an explicit XNYS
-session/listing grid. Missing bars remain marked missing—never imputed—and its typed report records
-the first completeness gap and latest snapshot whose label is causally mature.
+Build a gold snapshot from validated silver and security-master manifests:
+
+```bash
+uv run python -m src.pipeline.build_gold_dataset \
+  --silver-manifest artifacts/datasets/silver/bars/<version>/manifest.json \
+  --security-master-manifest artifacts/datasets/silver/security_master/<version>/manifest.json \
+  --dataset-version us_eod_gold_v1 \
+  --start-session 2015-01-02 \
+  --end-session 2026-05-28 \
+  --available-cutoff 2026-05-29T02:00:00Z \
+  --output-root artifacts/datasets
+```
+
+The v1 gold dataset uses one declared price-adjustment policy (`raw` by default), XNYS sessions,
+and a 30-calendar-day label horizon. Rights default to `unknown`; do not retain, display,
+redistribute, or train on news until D-017 is decided.
 
 ### Local deployment
 

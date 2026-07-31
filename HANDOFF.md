@@ -1,7 +1,7 @@
 # Handoff
 
 Updated: 2026-07-30
-Current phase: Phase RT / RT-2 and RT-3 foundation
+Current phase: Phase RT / RT-3 foundation; RT-2 complete
 Checkpoint branch: `codex/reframe-foundation-checkpoint`, based on `bc4a947` from `main`
 Recovery checkpoint: `91beccf` preserves the audited foundation before cleanup
 Governance and repository-hygiene checkpoint: `7feb8d2`
@@ -22,7 +22,7 @@ under D-020.
 
 ## Decisions now authoritative
 
-- D-001 through D-005, D-007 through D-016, and D-018 through D-022 are accepted in
+- D-001 through D-005, D-007 through D-016, and D-018 through D-023 are accepted in
   `DECISIONS.md`; D-006 is superseded by D-022.
 - D-005 intentionally defers model size until hardware, latency, privacy, and spend are known.
 - D-022 names the project MarketReason and the distribution/import package `marketreason`. New
@@ -32,8 +32,8 @@ under D-020.
   production-oriented tier. SEC and FRED remain primary sources.
 - D-017 is the sole unresolved decision. Keep news rights as `unknown`; do not assume permission to
   retain full text, display, redistribute, or train on it.
-- D-023 now needs the owner to choose the Python build backend. `uv_build` is recommended; the
-  decision gates packaging/top-level imports but not RT-2, RT-3, or further source preparation.
+- D-023 selects `uv_build>=0.11.26,<0.12`. `marketreason` installs editably and the wheel/sdist
+  contains only package-owned modules.
 
 ## Completed in the latest work period
 
@@ -58,7 +58,7 @@ under D-020.
 
 - Added repository-local Codex skills under `.agents/skills/`: `quality-gate`, `research-evidence`,
   `provider-adapter`, `point-in-time-evaluation`, and `model-release-governance`. They restate the
-  existing project controls; they do not approve D-017/D-023 or change D-020.
+  existing project controls; they do not approve D-017 or change D-020.
 - Audited all six repository skills, including `maintain-project-context`. Each material workflow now
   records affected decision IDs, evidence paths, and decision impact before implementation.
 - Backfilled one complete detailed record for each of D-001 through D-023. Where exact wording for
@@ -100,19 +100,19 @@ under D-020.
   `python3 scripts/sync_obsidian.py --vault-root <vault>` or
   `MARKETREASON_OBSIDIAN_VAULT`; it has no background schedule or vault-to-repository import.
 
-### Phase 1 first package slice
+### Phase 1 installable package slice
 
-- `src/marketreason/contracts/retraining.py` is now the canonical implementation for the Pydantic
+- `marketreason.contracts.retraining` is now the canonical implementation for the Pydantic
   monitoring, decision, gate, promotion, and alias contracts.
-- `src/marketreason/retraining/monitor.py` is now the canonical persisted-monitor implementation.
+- `marketreason.retraining.monitor` is now the canonical persisted-monitor implementation.
   The existing CLI and FastAPI service consume the new path.
-- `src/retraining/contracts.py` and `src/retraining/monitor.py` are small compatibility modules that
-  re-export the exact canonical class/function objects. Import-identity tests guard the shim.
-- The distribution remains non-installable under `[tool.uv] package = false`; code therefore uses
-  `src.marketreason.*` until D-023 selects a build backend and enables `marketreason.*` imports.
-- The migrated monitor still depends on legacy `src.data` graph primitives. Do not claim the
-  MarketReason wheel is standalone until those dependencies migrate or a clean-install test proves
-  the chosen package boundary.
+- `src/data/canonical` and `src/retraining` are small compatibility modules that re-export exact
+  canonical class/function objects. Import-identity tests guard the shims.
+- D-023 enables editable installation through `uv_build`. Packaged modules contain no `src.*`
+  imports; graph monitoring uses a package-owned array protocol, feature-name contract, and NumPy
+  top-k edge calculation.
+- `uv build --no-sources` produced a package-only wheel and sdist. A temporary clean Python 3.12
+  environment installed the wheel outside the repository and imported all 15 submodules.
 
 ### RT-0 and publication safety
 
@@ -137,9 +137,10 @@ under D-020.
   persisted report and return `unavailable` rather than inventing synthetic confidence drift.
 - Bootstrap thresholds are deliberately labeled `bootstrap-v1-uncalibrated`.
 
-### RT-2 canonical data partial
+### RT-2 canonical data and gold snapshot
 
-- `src/data/canonical/` adds strict Pydantic records for stable issuer/listing identity, valid-time
+- `marketreason.data.canonical` adds strict Pydantic records for stable issuer/listing identity,
+  valid-time
   mappings, raw/adjusted policy, rights class, and effective/available/retrieved evidence times.
 - Bronze payloads are immutable and content-addressed; request secrets are redacted from manifests.
 - Silver EOD bars use an explicit Arrow schema, Pandera table checks, Zstandard Parquet, DuckDB
@@ -149,73 +150,79 @@ under D-020.
 - All runtime OHLCV/feature `bfill()` calls are removed. Incomplete leading rows are dropped rather
   than populated from later observations; causal regime forward-fill remains only after a dated
   join.
-- `src/marketreason/data/sessions.py` resolves the first XNYS session on/after the calendar-day
+- `marketreason.data.sessions` resolves the first XNYS session on/after the calendar-day
   target. Dataset construction requires that exact session and omits the snapshot if provider data
   is missing instead of silently using a later close. Artifact manifests carry a versioned rule ID.
 - Tests cover leading missing prices, the July 4, 2025 XNYS holiday, and a missing expected July 7
   observation.
-- `src/marketreason/data/observations.py` now expands cutoff-visible silver-style bars into the full
-  expected XNYS session/listing cross product and leaves missing market values null with an explicit
-  `observed` flag. It rejects duplicate visible bars rather than selecting one implicitly.
+- `marketreason.data.security_master` selects the latest cutoff-visible revisions, rejects
+  ambiguous/overlapping identifiers, permits non-overlapping ticker reuse and symbol changes, and
+  derives active/IPO/delisted expected XNYS rows from inclusive listing validity.
+- `marketreason.data.observations` joins cutoff-visible bars to the dated expected rows and leaves
+  missing market values null with an explicit `observed` flag. It rejects duplicate visible bars
+  rather than selecting one implicitly.
 - `EodCompletenessReport` records expected/observed/missing counts, incomplete sessions, the last
   session before the first gap, and the latest snapshot whose exact label session is mature. A later
   complete session cannot hide an earlier gap.
+- `marketreason.data.gold` writes a deterministic raw-price gold Parquet, completeness JSON, and
+  manifest with input/output hashes, universe/cutoff/calendar/label rules, rights, code commit, and
+  uv-lock identity. `src.pipeline.build_gold_dataset` is the thin CLI composition root.
+- Monitoring reports now embed the gold reference and watermarks. Canonical mismatches or
+  incompleteness quarantine the batch; explicit legacy graph-only mode cannot create eligibility.
 
 ## Verification evidence
 
-The governance/build review was verified on 2026-07-30 from the repository root:
+The RT-2/package slice was verified on 2026-07-30 from the repository root:
 
 ```text
+UV_CACHE_DIR=.uv-cache uv sync --all-extras --locked
+                                                229 packages resolved; 205 checked
 UV_CACHE_DIR=.uv-cache uv run pytest -q
-                                                41 passed, 6 known upstream warnings
+                                                49 passed, 6 known upstream warnings
 UV_CACHE_DIR=.uv-cache uv run black --check
-  src app tests scripts .agents/.../scripts      77 files unchanged
+  src app tests scripts .agents/.../scripts      87 files unchanged
 UV_CACHE_DIR=.uv-cache uv run ruff check
   src app tests scripts .agents/.../scripts      passed
 UV_CACHE_DIR=.uv-cache uv run mypy
-  src app scripts .agents/.../scripts            65 source files, no issues
+  src app scripts .agents/.../scripts            72 source files, no issues
 UV_CACHE_DIR=.uv-cache uv lock --check           229 packages resolved, lock current
+UV_CACHE_DIR=.uv-cache uv build --no-sources     wheel and sdist built
+temporary Python 3.12 wheel install             15 package submodules imported outside repo
+build_gold_dataset --help + monitor --help      passed
+FastAPI TestClient /health + /monitor/live      200/200
 uv run .../check_context.py --root .             23/23 detailed decisions; passed with
                                                 15 transparent reconstruction warnings
-tests/test_context_check.py + test_obsidian_sync.py
-                                                6 focused tests passed
-skill-creator quick_validate (6 local skills)   passed
-sync_obsidian.py --dry-run                      11 protected targets validated
-sync_obsidian.py                                11 generated vault notes written
-sync_obsidian.py --check                        fresh; repository snapshot matched
 git diff --check                               passed
+Obsidian freshness check                       not run; no vault is configured in this environment
 ```
 
 The remaining warnings are two upstream PyTorch `torch.jit.script` deprecations and four
 `exchange_calendars`/pandas NumPy-timedelta deprecations. The application containers, live provider
 calls, full historical dataset build, actual Docker build, and remote CI have not been exercised.
 
-A FastAPI `TestClient` smoke passed for `/health` and `/monitor/live`; with no persisted local report,
-the latter correctly returned `unavailable`. `docker compose config` could not run because the
-Docker CLI is not installed in this workspace.
+A FastAPI `TestClient` smoke passed for `/health` and `/monitor/live`; with no persisted local
+report, the latter correctly returned `unavailable`. The focused causal/package suite covers
+security-master revisions, IPO/delist windows, ticker reuse, mapping ambiguity, gold
+determinism/missingness, monitor lineage/quarantine, API serialization, and shim identity.
+Live provider calls, a full historical provider dataset, Docker, and remote CI were not exercised.
 
 ## Exact next implementation sequence
 
-1. Continue RT-2 with `point-in-time-evaluation`: bind the observation grid to dated
-   active/delisted security-master mappings,
-   persist it as a manifest-backed gold snapshot, and expose completeness/label watermarks to the
-   persisted monitor.
-2. Ask the owner to select D-023 when packaging work begins. If approved, enable the build backend,
-   editable installation, wheel/sdist checks, and canonical `marketreason.*` imports; do not let
-   this pause RT-2/RT-3.
-3. Add dated provider-identifier/security-master mapping tables and corporate-action policy tests.
-4. Build the network-free free-source bakeoff harness and score preserved samples; do not add paid
+1. Continue RT-3 with persisted champion predictions, calibration/coverage distributions, delayed
+   30-calendar-day label joins, segment metrics, and operational health. Consume the immutable gold
+   snapshot/reference rather than reconstructing historical rows.
+2. Calibrate monitoring thresholds from historical stable windows and elapsed matured horizon
+   blocks before scheduling or relying on challenger eligibility.
+3. Add corporate-action records/policies and build the network-free free-source bakeoff harness;
+   do not add paid
    credentials or news training while D-017 is open.
-5. Continue RT-3 with persisted champion predictions, calibration/coverage distributions, delayed
-   30-calendar-day label joins, segment metrics, and operational health. Calibrate thresholds from
-   historical stable windows before scheduling the monitor.
-6. Compose RT-4 build -> train -> evaluate -> report for an isolated challenger. Owner action must
+4. Compose RT-4 build -> train -> evaluate -> report for an isolated challenger. Owner action must
    remain the launch boundary.
-7. Replace the prototype `retrain.py` stage logic with MLflow `champion`/`challenger`/`rollback`
+5. Replace the prototype `retrain.py` stage logic with MLflow `champion`/`challenger`/`rollback`
    aliases, data-driven gates, smoke tests, and rollback before any production claim.
-8. Continue Phase 1 under `src/marketreason/` in small compatibility-preserving slices; keep the
+6. Continue Phase 1 under `src/marketreason/` in small compatibility-preserving slices; keep the
    current `src.*` entrypoints working until import/contract tests prove each move.
-9. Ask for D-017 only when paid/news storage, display, redistribution, or training would enter scope.
+7. Ask for D-017 only when paid/news storage, display, redistribution, or training would enter scope.
 
 ## Risks and non-completions
 
@@ -226,18 +233,13 @@ Docker CLI is not installed in this workspace.
   `src/domain`, and `src/interfaces` stubs, provider/data changes, and other untracked work unless
   provenance is established. Do not use reset/checkout as cleanup.
 - `requirements.txt` is now a labeled legacy list; `pyproject.toml` plus `uv.lock` are authoritative.
-- `marketreason` is not yet an installed top-level import. D-023 must select a build backend before
-  removing `[tool.uv] package = false`; current canonical code is reached as `src.marketreason`.
-- `src.marketreason.retraining.monitor` still imports `src.data` graph primitives, so the first
-  clean-wheel gate must wait for that dependency edge to be removed or migrated.
-- Existing graph artifacts remain NPZ/PyTorch caches, not canonical data. The new bronze/silver slice
-  is not yet wired into feature generation or training.
+- Existing graph artifacts remain NPZ/PyTorch caches, not canonical data. The gold observation
+  snapshot is not yet the feature/tensor materialization used by training.
 - The legacy graph arrays remain a dense intersection across tickers and do not yet carry explicit
-  observation masks. Removing `bfill()` prevents future leakage but does not finish missingness or
-  active/delisted-universe modeling.
-- The new observation grid receives an explicit expected-listing set; it does not yet derive that
-  set from point-in-time listing validity. Passing today's survivors would reintroduce survivorship
-  bias, so do not use it for historical claims until the security-master slice is connected.
+  observation masks. The canonical gold table preserves dynamic active/delisted missingness, but
+  the legacy tensor builder has not adopted those masks.
+- Security-master correctness is proven against network-free fixtures, not a selected full U.S.
+  provider history. Do not claim full-market coverage before the approved bakeoff.
 - Current monitor eligibility covers data, feature, and graph evidence only. It lacks stored
   predictions, delayed realized performance, segments, source operations, and calibrated policy.
 - `retrain.py` still uses deprecated MLflow stages and one validation loss; do not use it to promote.

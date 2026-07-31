@@ -19,14 +19,18 @@ machine, validation gates, and Phase RT exit criteria.
 
 ## Implemented monitoring procedure
 
-1. Build or select an immutable graph artifact and dataset version.
+1. Build or select an immutable graph artifact, matching dataset version, and validated canonical
+   gold manifest covering the reference/current windows.
 2. Run `uv run python -m src.pipeline.monitor --dataset <graph_arrays.npz> --dataset-version
-   <version> --output artifacts/monitoring/latest.json`.
-3. Review data integrity, per-feature KS drift, graph turnover, window sizes, active alerts, and the
-   immutable eligibility decision. History is stored by report ID beside `latest.json`.
+   <version> --gold-manifest <gold/manifest.json> --output artifacts/monitoring/latest.json`.
+   Use `--legacy-unverified` only for graph inspection; that mode cannot create eligibility.
+3. Review gold lineage, completeness/label-maturity watermarks, data integrity, per-feature KS
+   drift, graph turnover, window sizes, active alerts, and the immutable eligibility decision.
+   History is stored by report ID beside `latest.json`.
 4. A data-integrity failure enters `quarantined`; repair/backfill the source rather than retraining.
-5. A first drift breach enters `observe`. Only a repeated breach with enough samples may enter
-   `eligible`, and the owner must still decide whether to launch a challenger.
+5. A first drift breach enters `observe`. Only a repeated breach with enough samples and verified
+   gold coverage may enter `eligible`, and the owner must still decide whether to launch a
+   challenger.
 
 ## Implemented D-020 safety slice
 
