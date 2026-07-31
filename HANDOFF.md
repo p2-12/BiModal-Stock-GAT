@@ -4,6 +4,7 @@ Updated: 2026-07-30
 Current phase: Phase RT / RT-2 and RT-3 foundation
 Checkpoint branch: `codex/reframe-foundation-checkpoint`, based on `bc4a947` from `main`
 Recovery checkpoint: `91beccf` preserves the audited foundation before cleanup
+Governance and repository-hygiene checkpoint: `7feb8d2`
 Implementation checkpoints: `db4c184` (MarketReason identity), `a11826b` (first package slice),
 `dd4190f` (causal XNYS labels), and `7caf67f` (EOD completeness watermarks).
 
