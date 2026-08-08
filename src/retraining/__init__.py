@@ -7,6 +7,7 @@ from .contracts import (
     MonitoringPolicy,
     MonitoringReport,
     MonitorMetric,
+    PromotionGatePolicy,
     PromotionReport,
     RetrainDecision,
 )
@@ -19,5 +20,6 @@ __all__ = [
     "MonitoringPolicy",
     "MonitoringReport",
     "PromotionReport",
+    "PromotionGatePolicy",
     "RetrainDecision",
 ]

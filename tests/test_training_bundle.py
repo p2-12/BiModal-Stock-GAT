@@ -141,6 +141,9 @@ def test_training_pipeline_saves_complete_local_bundle(tmp_path, monkeypatch):
     assert evaluation.split_validation_passed is True
     assert evaluation.test_snapshot_count > 0
     assert evaluation.test_node_observations > 0
+    assert evaluation.evaluation_slice_sha256 is not None
+    assert evaluation.training_seed == 42
+    assert evaluation.operational_metrics["bundle_verified"] == 1.0
     assert 0.0 < evaluation.metrics["coverage"] < 1.0
     assert {
         "direction_accuracy",

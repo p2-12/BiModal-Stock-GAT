@@ -1,7 +1,7 @@
 # EOD Monitoring and Retraining Control Loop
 
 Last researched: 2026-07-17
-Status: RT-0 through RT-4 implemented at the offline foundation level
+Status: RT-0 through RT-4 implemented; RT-5 gate/publication foundation in progress
 
 Implementation update, 2026-07-17: RT-0 and RT-1 are complete at the foundation level. The Python
 3.12 uv lock passes 27 tests, formatting, lint, and typing. Training rejects direct publication; the
@@ -52,6 +52,17 @@ Scaling, graph construction, target loss, calibration, baselines, monitoring, an
 the masks. RT-4 accepts the lineage claim only when the typed dataset manifest's gold and output
 hashes match the supplied artifacts.
 
+RT-5 update, 2026-08-08: a package-owned deterministic gate engine now compares candidate and
+champion evidence on the candidate's exact frozen test slice, records a shared slice digest, and
+supports required improvement, non-inferiority, absolute, integrity, sample, seed, segment,
+research-utility, operational, artifact, and API-smoke outcomes. Missing evidence is explicitly
+inconclusive and causal-frame mismatches fail. Promotion requires a passed report, exact schema-v2
+owner approval, and MLflow version tags bound to the bundle/report. `champion`, `challenger`, and
+`rollback` aliases plus the serving pointer use a compensating transaction with smoke restoration;
+rollback requires a separate exact owner approval. The checked-in gate policy is fixture-only and
+the current RT-4 evidence remains one-seed/single-holdout with missing segment/research/API evidence,
+so this update does not claim production-calibrated gates or a promotable real challenger.
+
 ## Owner-approved scope
 
 - First-market scope: U.S. equities only.
@@ -64,17 +75,18 @@ network-free retraining foundation built from versioned fixtures.
 
 ## Current repository behavior
 
-The repository has dataset-building, training, evaluation, MLflow, model-bundle, API, UI, and the
-offline monitoring and owner-gated challenger-composition portions of the retraining control loop.
-Promotion gates and registry transactions remain incomplete:
+The repository has dataset-building, training, evaluation, MLflow, model-bundle, API, UI, offline
+monitoring, owner-gated challenger composition, and the RT-5 gate/publication safety foundation.
+Production-ready evaluation evidence remains incomplete:
 
-1. `retrain.py` requires an already-trained candidate; it does not ingest, validate, train, or run
-   walk-forward evaluation.
-2. Promotion is based only on lower `best_val_loss`; metric direction, minimum improvement,
-   non-inferiority gates, calibration, stability, financial simulation, and data quality are absent.
-3. The no-champion path assumes model version `1`, rather than resolving the candidate version.
-4. It uses deprecated MLflow stages. Current MLflow documentation recommends model aliases and
-   version tags; stages have been deprecated since MLflow 2.9.
+1. The deprecated one-metric `retrain.py` stage-transition helper is disabled. Deterministic
+   monitor/challenger/gate/register/promote commands now compose the control path.
+2. Typed promotion gates and alias/pointer/rollback controls exist, but the checked-in thresholds
+   are fixture-only and cannot authorize owner promotion review.
+3. The current RT-4 run evaluates one configured seed and one final temporal holdout. Multi-seed
+   walk-forward training/evaluation and paired uncertainty remain open.
+4. Segment, research-utility, cost/drawdown/benchmark, and API-smoke evidence is not yet generated
+   by the challenger evaluator, so the required gates remain inconclusive.
 5. At audit time, `train --publish-current` copied a candidate bundle into the serving location
    before an independent promotion gate. It is now disabled; candidate creation and deployment are
    separate.
@@ -82,15 +94,18 @@ Promotion gates and registry transactions remain incomplete:
    synthetic values when no report exists. Data, feature-distribution, graph, prediction,
    exact-session realized-performance, segment, and operational metrics are available from
    manifest-backed evidence.
-7. Reference/current windows, alert persistence, immutable eligibility decisions, and delayed-label
-   joins are implemented. Cooldown policy, shadow challenger evaluation, and rollback drills remain
-   open.
+7. Reference/current windows, alert persistence, immutable eligibility decisions, delayed-label
+   joins, and fixture rollback drills are implemented. Cooldown policy, shadow challenger
+   evaluation, and a real registered-model rollback drill remain open.
 8. Threshold-calibration logic is fixture-tested but deliberately cannot approve policy. Real
    calibration awaits sufficient history from an owner-approved provider.
 9. `src.pipeline.challenger` validates exact launch evidence, requires a clean commit and owner
    approval, trains in an isolated content-derived directory, evaluates frozen splits, and writes an
    immutable non-publishing report. The new `src.pipeline.build_graph_tensors` output can satisfy
    its gold-lineage prerequisite; legacy independent tensors cannot.
+10. `src.pipeline.gate_challenger` writes an immutable non-publishing gate report.
+    `src.pipeline.promote` requires exact report-bound owner approval for RT-4 candidates, verifies
+    registered-version tags, compensates failed alias/pointer changes, and performs approved rollback.
 
 Relevant code: `src/marketreason/contracts/retraining.py`,
 `src/marketreason/data/graph_tensors.py`, `src/marketreason/retraining/monitor.py`,
@@ -289,8 +304,10 @@ Until authentication exists, promotion remains a CLI/manual registry action and 
    inputs -> owner-gated isolated training -> frozen-holdout evaluation -> hash-backed report without
    publishing candidates. The gold-derived tensor prerequisite is implemented; RT-5 gates remain
    required for promotable evidence.
-6. **RT-5 Promotion:** use aliases/tags, multi-gate comparison, owner approval, atomic publish,
-   smoke test, and rollback.
+6. **RT-5 Promotion (foundation implemented):** typed deterministic gates, report-bound owner
+   approval, aliases/tags, compensating publication, pointer smoke verification, and rollback are
+   implemented. Multi-seed walk-forward, historical threshold calibration, segment/research/API
+   evidence, and a trusted approval surface remain open.
 7. **RT-6 Orchestration:** schedule only after RT-1 through RT-5 are deterministic.
 8. **RT-7 UI:** expose real monitoring, gate evidence, lineage, and history read-only first.
 

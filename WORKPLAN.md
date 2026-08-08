@@ -1,6 +1,6 @@
 # Repository Reframe Work Plan
 
-Last updated: 2026-07-31
+Last updated: 2026-08-08
 
 ## Objective
 
@@ -37,6 +37,13 @@ fixed-node graph tensors directly from a hash-verified gold observation table us
 construction, training loss, calibration, baselines, monitoring, and evaluation honor those masks.
 RT-4 accepts verified lineage only when the typed dataset manifest binds the exact gold, array, and
 PyTorch-cache hashes; legacy independently built tensors remain non-promotable.
+RT-5 now retires deprecated MLflow stages, evaluates typed improvement/non-inferiority/absolute
+gates, requires the candidate and champion to share the exact candidate-derived frozen slice,
+persists immutable promotion reports, binds owner approval to the report and registered version,
+and provides compensating `challenger`/`rollback`/`champion` alias plus atomic serving-pointer
+publication and rollback. The checked-in policy remains fixture-only, and the current one-seed
+holdout lacks required segment, research-utility, and API-smoke evidence; those conditions are
+explicitly inconclusive and prevent real promotion readiness.
 MarketReason is installable through `uv_build`, with canonical imports and tested legacy shims.
 D-017 remains open and gates news retention/display/training, not this price-only work.
 
@@ -171,8 +178,14 @@ UI, and exit-criteria design lives in `docs/knowledge/retraining-loop.md`.
 - [ ] RT-5: replace deprecated MLflow stages with `champion`, `challenger`, and `rollback` aliases;
   add configurable multi-metric/non-inferiority gates, owner approval, atomic publish, smoke tests,
   and rollback.
-- [x] RT-5 partial: bind owner approval to exact candidate/current digests and atomically update a
-  verified local serving pointer; registry aliases, gate report, and rollback command remain open.
+- [x] RT-5 gate/publication foundation: retire stage transitions; persist deterministic typed gate
+  reports with explicit inconclusive outcomes and identical-slice hashes; bind schema-v2 owner
+  approval and registered-version tags to exact bundle/report/current state; compensate MLflow
+  alias and serving-pointer failure; and perform exact owner-approved rollback in fixture tests.
+- [ ] RT-5 evidence completion: add multi-seed purged walk-forward evaluation and paired uncertainty;
+  generate sufficiently populated segment, research-utility/cost/drawdown/benchmark, and candidate
+  API-smoke evidence; calibrate the practical gate thresholds from approved historical data; record
+  owner approval of that policy; and perform a real MLflow alias/pointer rollback drill.
 - [ ] RT-6: automate the deterministic EOD monitor through Dagster only after the price/filing slice
   stabilizes, preserving D-016 timing and D-020 owner gates.
 - [ ] RT-7: expose real monitoring windows, alerts, gate evidence, model lineage, decisions, and

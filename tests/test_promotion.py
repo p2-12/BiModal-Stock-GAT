@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 
 from src.pipeline.promote import (
     REQUIRED_BUNDLE_FILES,
+    BundlePointer,
     PromotionError,
     inspect_bundle,
     load_bundle_pointer,
@@ -40,117 +41,60 @@ class PromotionTests(unittest.TestCase):
                 path.write_bytes(marker.encode("utf-8"))
         return candidate
 
-    def _approval(
-        self,
-        candidate: Path,
-        decision_id: str,
-        expected_current: str | None,
-        *,
-        owner_approved: bool = True,
-        bundle_sha256: str | None = None,
-    ) -> Path:
+    def _pointer(self, candidate: Path, pointer_path: Path) -> BundlePointer:
         descriptor = inspect_bundle(candidate)
-        path = self.root / f"{decision_id}.json"
-        path.write_text(
+        pointer = BundlePointer(
+            schema_version=2,
+            bundle_dir=str(candidate.resolve()),
+            bundle_sha256=descriptor.bundle_sha256,
+            file_sha256=descriptor.file_sha256,
+            decision_id="PROM-TEST",
+            approved_by="project-owner",
+            approved_at_utc="2026-08-08T12:00:00+00:00",
+            promoted_at_utc="2026-08-08T12:01:00+00:00",
+        )
+        pointer_path.parent.mkdir(parents=True, exist_ok=True)
+        pointer_path.write_text(json.dumps(pointer.to_dict()), encoding="utf-8")
+        return pointer
+
+    def test_bundle_inspection_is_deterministic(self):
+        candidate = self._candidate("candidate-a", "a")
+
+        assert inspect_bundle(candidate) == inspect_bundle(candidate)
+
+    def test_schema_v1_promotion_is_retired(self):
+        candidate = self._candidate("candidate-a", "a")
+        descriptor = inspect_bundle(candidate)
+        approval = self.root / "legacy-approval.json"
+        approval.write_text(
             json.dumps(
                 {
                     "schema_version": 1,
-                    "decision_id": decision_id,
+                    "decision_id": "PROM-LEGACY",
                     "approved_by": "project-owner",
                     "approved_at_utc": "2026-07-17T20:05:00+00:00",
-                    "owner_approved": owner_approved,
+                    "owner_approved": True,
                     "candidate_dir": str(candidate.resolve()),
-                    "candidate_bundle_sha256": bundle_sha256 or descriptor.bundle_sha256,
-                    "expected_current_bundle_sha256": expected_current,
+                    "candidate_bundle_sha256": descriptor.bundle_sha256,
+                    "expected_current_bundle_sha256": None,
                 }
             ),
             encoding="utf-8",
         )
-        return path
 
-    def test_initial_promotion_writes_verified_pointer(self):
-        candidate = self._candidate("candidate-a", "a")
-        approval = self._approval(candidate, "PROM-001", None)
-        pointer_path = self.root / "serving" / "current_bundle.json"
-
-        pointer = promote_candidate(candidate, approval, pointer_path)
-
-        self.assertEqual(pointer.decision_id, "PROM-001")
-        self.assertEqual(pointer.resolved_bundle_dir(pointer_path), candidate.resolve())
-        self.assertEqual(load_bundle_pointer(pointer_path), pointer)
-        self.assertIsNone(pointer.previous_bundle_sha256)
-
-    def test_owner_approval_is_required(self):
-        candidate = self._candidate("candidate-a", "a")
-        approval = self._approval(
-            candidate,
-            "PROM-001",
-            None,
-            owner_approved=False,
-        )
-
-        with self.assertRaisesRegex(PromotionError, "owner_approved=true"):
+        with self.assertRaisesRegex(PromotionError, "schema-v1 promotion is retired"):
             promote_candidate(candidate, approval, self.root / "current_bundle.json")
-
-    def test_approval_is_bound_to_exact_bundle_digest(self):
-        candidate = self._candidate("candidate-a", "a")
-        approval = self._approval(
-            candidate,
-            "PROM-001",
-            None,
-            bundle_sha256="0" * 64,
-        )
-
-        with self.assertRaisesRegex(PromotionError, "candidate bundle digest"):
-            promote_candidate(candidate, approval, self.root / "current_bundle.json")
-
-    def test_stale_approval_cannot_replace_newer_champion(self):
-        candidate_a = self._candidate("candidate-a", "a")
-        candidate_b = self._candidate("candidate-b", "b")
-        candidate_c = self._candidate("candidate-c", "c")
-        pointer_path = self.root / "current_bundle.json"
-
-        pointer_a = promote_candidate(
-            candidate_a,
-            self._approval(candidate_a, "PROM-001", None),
-            pointer_path,
-        )
-        stale_b_approval = self._approval(
-            candidate_b,
-            "PROM-002",
-            pointer_a.bundle_sha256,
-        )
-        pointer_c = promote_candidate(
-            candidate_c,
-            self._approval(candidate_c, "PROM-003", pointer_a.bundle_sha256),
-            pointer_path,
-        )
-
-        self.assertEqual(pointer_c.previous_bundle_sha256, pointer_a.bundle_sha256)
-        with self.assertRaisesRegex(PromotionError, "current champion changed"):
-            promote_candidate(candidate_b, stale_b_approval, pointer_path)
-        self.assertEqual(load_bundle_pointer(pointer_path).bundle_sha256, pointer_c.bundle_sha256)
 
     def test_served_bundle_mutation_is_detected(self):
         candidate = self._candidate("candidate-a", "a")
-        approval = self._approval(candidate, "PROM-001", None)
-        pointer_path = self.root / "current_bundle.json"
-        promote_candidate(candidate, approval, pointer_path)
+        pointer_path = self.root / "serving" / "current_bundle.json"
+        pointer = self._pointer(candidate, pointer_path)
 
+        self.assertEqual(load_bundle_pointer(pointer_path), pointer)
         (candidate / "model.pt").write_bytes(b"changed-after-approval")
 
         with self.assertRaisesRegex(PromotionError, "approved bundle pointer"):
             load_bundle_pointer(pointer_path)
-
-    def test_repeating_same_decision_is_idempotent(self):
-        candidate = self._candidate("candidate-a", "a")
-        approval = self._approval(candidate, "PROM-001", None)
-        pointer_path = self.root / "current_bundle.json"
-
-        first = promote_candidate(candidate, approval, pointer_path)
-        second = promote_candidate(candidate, approval, pointer_path)
-
-        self.assertEqual(first, second)
 
 
 if __name__ == "__main__":

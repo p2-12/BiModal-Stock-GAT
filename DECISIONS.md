@@ -406,11 +406,14 @@ preserved, the approval-evidence field says so explicitly.
   evaluation, not automatic proof that promotion is beneficial.
 - Evidence: `docs/knowledge/retraining-loop.md` and `WORKPLAN.md`.
 - Implementation evidence: RT-0 through the RT-4 offline foundation, including deterministic
-  gold-derived graph tensors, are implemented and verified in the locked environment. RT-5 gates,
-  registry transactions, and rollback remain partial.
+  gold-derived graph tensors, are implemented and verified in the locked environment. The RT-5
+  safety foundation now includes typed deterministic gates, exact report/version-bound approval,
+  MLflow alias plus atomic serving-pointer compensation, and owner-approved rollback fixtures.
+  Multi-seed walk-forward and historically calibrated segment/research/API evidence remain partial.
 - Revisit when: The loop completes its exit criteria and can reproduce training, drift decisions,
   champion/challenger evaluation, promotion, and rollback.
-- History: Accepted on 2026-07-17; rationale fields normalized on 2026-07-30.
+- History: Accepted on 2026-07-17; rationale fields normalized on 2026-07-30; RT-5 foundation
+  evidence added on 2026-08-08 without changing the decision.
 
 ### D-020: Retraining trigger and promotion governance
 
@@ -434,10 +437,14 @@ preserved, the approval-evidence field says so explicitly.
   separate owner launch approval bound to the exact eligible monitor, graph/gold/config/environment,
   and expected-champion hashes before training; verified tensor lineage requires exact typed
   gold/array/dataset hashes. Its report performs no publication and remains explicitly
-  non-promotion-ready.
+  non-promotion-ready. RT-5 now requires a passed immutable multi-gate report and separate exact
+  owner approval before moving the `champion` alias, compensates alias/pointer failures, and
+  requires another exact owner approval for rollback. The default fixture-only policy cannot pass
+  into owner review.
 - Revisit when: Several shadow retraining cycles and rollback drills demonstrate reliable triggers,
   bounded cost, reproducible gates, and safe failure handling.
-- History: Accepted on 2026-07-17; the implemented boundary has not been relaxed.
+- History: Accepted on 2026-07-17; RT-5 controls extended on 2026-08-08 without relaxing either
+  owner gate.
 
 ### D-021: Python runtime baseline
 

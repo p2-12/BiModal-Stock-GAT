@@ -3,8 +3,11 @@
 Status: the D-020 publication boundary and persisted data/feature/graph/prediction/performance/
 operations monitoring foundation are implemented. Owner-gated isolated challenger composition is
 implemented at the RT-4 offline-foundation level. Gold-derived mask-aware graph tensors are
-implemented; multi-metric promotion gates, MLflow alias transactions, and rollback automation are
-not yet implemented.
+implemented. The RT-5 foundation now produces immutable multi-metric gate reports, binds owner
+promotion approval to the exact report and MLflow model version, applies compensating
+alias/pointer transactions, and supports exact owner-approved rollback. The checked-in gate policy
+is fixture-only; multi-seed walk-forward, segment, research-utility, API-smoke, and calibrated
+threshold evidence remain incomplete and therefore block real promotion readiness.
 
 See `docs/knowledge/retraining-loop.md` for the approved U.S. EOD design, metric layers, state
 machine, validation gates, and Phase RT exit criteria.
@@ -53,23 +56,39 @@ machine, validation gates, and Phase RT exit criteria.
    integrity-verified, non-quarantined stable reports and elapsed horizon blocks. Its output is
    always unapproved. Review it against full historical evidence before changing policy.
 
-## Implemented D-020 safety slice
+## Implemented RT-5 gate and publication safety slice
 
-1. Run `uv run python -m src.pipeline.promote inspect --candidate-dir <candidate>` to verify all required
-   files and calculate the exact bundle/file SHA-256 digests.
-2. Present the descriptor and complete validation report to the owner.
-3. Only after candidate-specific approval, create the approval JSON documented in `README.md`. It
-   must bind the candidate directory/digest and, after the initial champion, the expected current
-   champion digest.
-4. Run `uv run python -m src.pipeline.promote apply --candidate-dir <candidate> --approval <approval.json>
-   --pointer artifacts/current_bundle.json`.
-5. The command rejects missing/false approval, changed candidate files, and stale champion state,
-   then atomically replaces only the serving pointer. Repeating the same decision is idempotent.
-6. The API verifies the pointer and every required bundle-file digest before loading the model.
+1. Run `uv run python -m src.pipeline.gate_challenger --challenger-report <report.json> --policy
+   configs/promotion_gates.yaml --environment-lock uv.lock --output <promotion_report.json>` from a
+   clean committed worktree.
+2. Review every integrity, identical-slice, improvement, non-inferiority, calibration, coverage,
+   segment, research-utility, operational, artifact, and API-smoke gate. A missing metric is
+   `inconclusive`; it is not silently converted into a pass.
+3. The checked-in `rt5-bootstrap-v1-fixture-only` policy cannot become owner-review-ready. Collect
+   multiple-seed/fold and historical evidence, calibrate practical thresholds, and obtain an owner
+   decision before introducing an `owner_approved` policy.
+4. Once an approved policy passes, register the exact candidate with `src.pipeline.register` using
+   `--candidate-dir` and `--promotion-report`. The MLflow version receives immutable bundle/report
+   tags and may receive the `challenger` alias; deprecated stages are disabled.
+5. Run `src.pipeline.promote inspect --candidate-dir <candidate> --promotion-report <report>` and
+   present the descriptor, digest, registered version, policy, gates, and limitations to the owner.
+6. Only the owner creates the schema-v2 approval. It must bind candidate path/digest, promotion
+   report path/digest/ID, registered model/version, and expected current bundle/model version.
+7. Run `src.pipeline.promote apply`. It verifies the approval, report, policy status, MLflow tags,
+   current alias, pointer, and bundle before updating `challenger`, `rollback`, and `champion`, then
+   atomically replaces and smoke-checks the serving pointer. A failure compensates aliases and the
+   pointer; repeating an intact decision is idempotent.
+8. For rollback, run `src.pipeline.promote rollback-inspect`, obtain an exact owner approval bound
+   to current/target bundle and model versions, then run `rollback-apply`. The prior champion is
+   restored and verified; repeating an intact rollback is idempotent.
+9. The API verifies every required bundle-file digest and exposes model/version, report, transition,
+   and rollback readiness before loading the model.
 
 This local approval file is not yet authenticated or signed. Keep the file under ignored artifacts,
-and do not treat possession of a writable file as proof of owner identity. A trusted approval surface
-and registry-alias transaction remain RT-5 work.
+and do not treat possession of a writable file as proof of owner identity. MLflow exposes separate
+alias operations rather than a cross-resource database transaction, so MarketReason uses a
+compensating transaction and an atomic local serving pointer. A trusted approval surface remains
+future work.
 
 Provider credentials are not required for any procedure above when manifests and fixtures already
 exist locally. See `docs/runbooks/configuration.md` before deliberately refreshing live price/SEC
@@ -137,7 +156,7 @@ This procedure is for reproducing the baseline only; it is not a production prom
 3. Train into a unique candidate directory; direct publication arguments are rejected.
 4. Confirm MLflow metadata and all local bundle files/checksums.
 5. Run offline evaluation and baselines on the frozen temporal splits.
-6. Record the candidate run and evidence, but do not change the serving bundle or MLflow stage.
+6. Record the candidate run and evidence, but do not change the serving bundle or MLflow alias.
 7. Obtain owner direction before any manual publication while Phase RT is incomplete.
 
 ## Target procedure after Phase RT

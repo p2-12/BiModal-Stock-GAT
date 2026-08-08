@@ -19,8 +19,10 @@ model bundles, and local service state remain outside Git.
 
 ## Current configuration checkpoint
 
-No configuration is required for RT-3, RT-4 composition, offline fixture scoring, tests, package
-builds, or local SQLite MLflow. The first external checkpoint is a live free-price/SEC sample.
+No configuration is required for RT-3, RT-4 composition, RT-5 gate/alias/rollback fixtures, offline
+fixture scoring, tests, package builds, or local SQLite MLflow. Real RT-5 evidence needs local
+gold/graph/challenger artifacts and owner approval files, not provider credentials. The first
+external checkpoint remains a live free-price/SEC sample.
 
 When that sample is deliberately scheduled:
 

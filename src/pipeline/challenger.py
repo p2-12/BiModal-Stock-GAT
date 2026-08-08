@@ -288,6 +288,7 @@ def execute_challenger(
             bundle_dir=champion_pointer.resolved_bundle_dir(champion_pointer_path),
             subject="champion",
             output_path=champion_evaluation_path,
+            split_bundle_dir=candidate_dir,
         )
         persist_challenger_evaluation(champion_evaluation, champion_evaluation_path)
 

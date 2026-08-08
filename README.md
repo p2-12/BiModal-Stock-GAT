@@ -56,7 +56,8 @@ the legacy application while capabilities migrate.
 ### Configuration readiness
 
 D-024 keeps the next phases local-first. No API key is required for tests, package builds, RT-3,
-RT-4 composition, offline provider fixtures, or local SQLite MLflow. Verify that baseline with:
+RT-4 composition, RT-5 gate/publication fixtures, offline provider fixtures, or local SQLite MLflow.
+Verify that baseline with:
 
 ```bash
 uv run python -m src.pipeline.config_doctor --capability offline
@@ -150,21 +151,13 @@ The default target is a 30-calendar-day return label using the first XNYS sessio
 target date. That exact session must be present in the dataset; a missing provider observation is
 not silently replaced with a later session. Splits are chronological with a 30-day embargo.
 
-### 3) Re-training run (new cut date + benchmark gate)
+### 3) Retraining control loop
 
-**Current limitation:** this command is a prototype promotion helper, not a complete retraining loop.
-It expects an existing candidate run, compares one validation-loss metric, and uses deprecated MLflow
-stages. Direct publication from training is now rejected, but the drift, challenger-validation,
-registry-alias, and rollback loop is being replaced by the owner-gated RT-4/RT-5 flow specified in
-[`docs/knowledge/retraining-loop.md`](docs/knowledge/retraining-loop.md).
-
-```bash
-uv run python -m src.pipeline.retrain \
-  --new-cut-date 2026-05-01 \
-  --backfill-days 120 \
-  --candidate-run-id <mlflow_run_id> \
-  --champion-model-name bimodal-stock-gat
-```
+The deprecated one-metric MLflow-stage helper is disabled. Retraining now proceeds through the
+persisted monitor, candidate-specific owner launch approval, isolated RT-4 challenger, immutable
+RT-5 gate report, registry version, separate owner promotion approval, and alias/pointer
+transaction documented below and in
+[`docs/runbooks/retrain.md`](docs/runbooks/retrain.md).
 
 ### 4) Offline evaluation
 
@@ -186,62 +179,72 @@ uv run python -m src.pipeline.evaluate \
   --model-uri models:/bimodal-stock-gat@champion
 ```
 
-### 5) Model promotion flow
+### 5) RT-5 gate, registry, promotion, and rollback flow
 
-Register weights + signature:
+Generate a deterministic, non-publishing gate report from the RT-4 report:
+
+```bash
+uv run python -m src.pipeline.gate_challenger \
+  --challenger-report <challenger-run>/report.json \
+  --policy configs/promotion_gates.yaml \
+  --environment-lock uv.lock \
+  --output <challenger-run>/promotion_report.json
+```
+
+The checked-in policy is deliberately `fixture_only`. One-seed evidence, missing segment/research
+utility, or missing API-smoke evidence produces `inconclusive`; it cannot become ready for owner
+promotion review. Do not change the policy to `owner_approved` without recorded historical evidence
+and an explicit owner decision on its thresholds.
+
+After a report passes an approved policy, register the exact candidate and bind the MLflow version
+with bundle/report tags:
 
 ```bash
 uv run python -m src.pipeline.register \
   --config-dir configs \
   --dataset artifacts/graph_dataset.pt \
-  --model-path artifacts/model.pt \
-  --name bimodal-stock-gat
+  --model-path <challenger-run>/candidate/model.pt \
+  --candidate-dir <challenger-run>/candidate \
+  --promotion-report <challenger-run>/promotion_report.json \
+  --name marketreason-gat
 ```
 
-The current `src/pipeline/retrain.py` only compares one candidate metric with the registered
-champion. RT-4 now provides measured eligibility input, owner-gated isolated challengers, immutable
-local evaluation, and non-publishing reports. RT-5 will replace the remaining helper with
-walk-forward/multi-metric gates, MLflow aliases, explicit owner promotion approval, atomic
-publication, and rollback.
-
-The first D-020 safety slice is available now. Inspect and hash a complete candidate without
-publishing it:
+Then inspect the candidate and its complete gate evidence:
 
 ```bash
 uv run python -m src.pipeline.promote inspect \
-  --candidate-dir artifacts/model_bundles/stooq_30d_v1_20260528
+  --candidate-dir <challenger-run>/candidate \
+  --promotion-report <challenger-run>/promotion_report.json
 ```
 
-After reviewing the candidate and full validation report, the owner creates an approval file bound
-to the printed directory and bundle digest:
-
-```json
-{
-  "schema_version": 1,
-  "decision_id": "PROM-YYYYMMDD-001",
-  "approved_by": "project-owner",
-  "approved_at_utc": "2026-07-17T20:05:00+00:00",
-  "owner_approved": true,
-  "candidate_dir": "/absolute/path/to/candidate",
-  "candidate_bundle_sha256": "<inspect output>",
-  "expected_current_bundle_sha256": null
-}
-```
-
-Use `null` only for the first champion. Later approvals must name the current digest so stale
-approvals cannot replace a newer champion. Apply the approval atomically:
+Only the owner may create the schema-v2 approval. It binds the candidate bundle, promotion report,
+registered model/version, and expected current bundle/version. `promote apply` verifies those
+bindings and MLflow tags, moves `challenger`, `rollback`, and `champion` aliases through a
+compensating transaction, atomically replaces the serving pointer, and restores prior state if the
+smoke check fails:
 
 ```bash
 uv run python -m src.pipeline.promote apply \
-  --candidate-dir artifacts/model_bundles/stooq_30d_v1_20260528 \
-  --approval artifacts/approvals/PROM-YYYYMMDD-001.json \
+  --candidate-dir <challenger-run>/candidate \
+  --approval <owner-approved-promotion.json> \
   --pointer artifacts/current_bundle.json
 ```
 
-The API resolves and verifies `artifacts/current_bundle.json` by default; override it with
-`BUNDLE_POINTER_PATH`. Multi-metric gates, MLflow alias synchronization, a rollback command, and a
-trusted approval UI remain Phase RT work. Do not create an approval file without the project owner's
-explicit candidate-specific decision.
+Inspect an exact rollback target before asking the owner for a rollback approval:
+
+```bash
+uv run python -m src.pipeline.promote rollback-inspect \
+  --pointer artifacts/current_bundle.json
+
+uv run python -m src.pipeline.promote rollback-apply \
+  --approval <owner-approved-rollback.json> \
+  --pointer artifacts/current_bundle.json
+```
+
+The API resolves and verifies `artifacts/current_bundle.json` and exposes the registry model/version,
+promotion report, transition, and rollback availability. The alias operations are compensating
+rather than a database-atomic MLflow transaction; the local serving pointer remains atomically
+replaced. Approval JSON is integrity-bound but not authenticated, so the UI remains read-only.
 
 ## App package (FastAPI + Streamlit)
 
@@ -437,8 +440,21 @@ partial or mutated evidence is rejected. No serving pointer or MLflow alias is c
 Use the `build_graph_tensors` outputs and manifest above to obtain verified gold-to-tensor lineage.
 RT-4 rejects a manifest that claims verified lineage unless its gold, array, and PyTorch dataset
 hashes match exactly. Legacy graph tensors remain unverified and `promote inspect` rejects their
-challengers. RT-5 multi-gate evaluation is still required before any challenger can become
-promotion-ready.
+challengers.
+
+### RT-5 promotion-gate foundation
+
+`marketreason.retraining.promotion` evaluates typed improvement, non-inferiority, absolute,
+integrity, sample, seed, and identical-slice gates. Candidate and champion evaluation now use the
+candidate's exact frozen test split, and their reports record a deterministic slice hash. Missing
+evidence is `inconclusive`, while mismatched causal frames or failed required metrics are `fail`.
+Promotion reports are immutable and perform no publication.
+
+The registry/pointer path rejects RT-4 candidates without a passed RT-5 report and schema-v2 owner
+approval. Registered versions must carry exact candidate-bundle and promotion-report tags. Alias and
+serving-pointer changes are compensated on failure, and rollback requires a second exact owner
+approval. The checked-in gate policy is still fixture-only and requires evidence not yet generated
+by the single-seed RT-4 slice, so no production-calibrated promotion policy is claimed.
 
 ### Local deployment
 

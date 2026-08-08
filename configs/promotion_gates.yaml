@@ -1,0 +1,75 @@
+schema_version: 1
+policy_version: rt5-bootstrap-v1-fixture-only
+status: fixture_only
+minimum_test_snapshots: 5
+minimum_test_node_observations: 25
+minimum_seed_count: 2
+require_identical_evaluation_slice: true
+gates:
+  - gate_id: primary-direction-accuracy
+    metric_name: metrics.direction_accuracy
+    comparison: minimum_improvement
+    direction: higher_is_better
+    minimum_delta: 0.01
+    required: true
+  - gate_id: primary-macro-f1
+    metric_name: metrics.macro_f1
+    comparison: minimum_improvement
+    direction: higher_is_better
+    minimum_delta: 0.005
+    required: true
+  - gate_id: calibration-log-loss
+    metric_name: metrics.multiclass_log_loss
+    comparison: non_inferiority
+    direction: lower_is_better
+    maximum_regression: 0.02
+    required: true
+  - gate_id: calibration-ece
+    metric_name: metrics.calibration_error
+    comparison: non_inferiority
+    direction: lower_is_better
+    maximum_regression: 0.02
+    required: true
+  - gate_id: coverage
+    metric_name: metrics.coverage
+    comparison: non_inferiority
+    direction: higher_is_better
+    maximum_regression: 0.02
+    required: true
+  - gate_id: return-mae
+    metric_name: metrics.return_mae
+    comparison: non_inferiority
+    direction: lower_is_better
+    maximum_regression: 0.01
+    required: true
+  - gate_id: sector-stability
+    metric_name: segment_metrics.sector:all.direction_accuracy
+    comparison: non_inferiority
+    direction: higher_is_better
+    maximum_regression: 0.03
+    segment: sector:all
+    required: true
+  - gate_id: research-utility
+    metric_name: research_metrics.cost_adjusted_benchmark_excess_return
+    comparison: minimum_absolute
+    direction: higher_is_better
+    absolute_threshold: 0.0
+    required: true
+  - gate_id: bundle-integrity-smoke
+    metric_name: operational_metrics.bundle_verified
+    comparison: minimum_absolute
+    direction: higher_is_better
+    absolute_threshold: 1.0
+    required: true
+  - gate_id: api-smoke
+    metric_name: operational_metrics.api_smoke_passed
+    comparison: minimum_absolute
+    direction: higher_is_better
+    absolute_threshold: 1.0
+    required: true
+  - gate_id: inference-failures
+    metric_name: operational_metrics.inference_failure_rate
+    comparison: maximum_absolute
+    direction: lower_is_better
+    absolute_threshold: 0.0
+    required: true

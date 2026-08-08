@@ -445,6 +445,10 @@ class AppService:
                     "bundle_sha256": pointer.bundle_sha256,
                     "promoted_at_utc": pointer.promoted_at_utc,
                     "rollback_available": pointer.previous_bundle_sha256 is not None,
+                    "registered_model_name": pointer.registered_model_name,
+                    "model_version": pointer.model_version,
+                    "promotion_report_id": pointer.promotion_report_id,
+                    "release_transition": pointer.transition,
                 }
             )
         if all(exists.values()):

@@ -65,6 +65,18 @@ class GateOutcome(str, Enum):
     INCONCLUSIVE = "inconclusive"
 
 
+class GateComparison(str, Enum):
+    MINIMUM_IMPROVEMENT = "minimum_improvement"
+    NON_INFERIORITY = "non_inferiority"
+    MINIMUM_ABSOLUTE = "minimum_absolute"
+    MAXIMUM_ABSOLUTE = "maximum_absolute"
+
+
+class GatePolicyStatus(str, Enum):
+    FIXTURE_ONLY = "fixture_only"
+    OWNER_APPROVED = "owner_approved"
+
+
 class TimeWindow(ContractModel):
     start_at_utc: AwareDatetime
     end_at_utc: AwareDatetime
@@ -555,7 +567,7 @@ class ChallengerRunRequest(ContractModel):
 
 
 class ChallengerEvaluationReport(ContractModel):
-    schema_version: Literal[1] = 1
+    schema_version: Literal[1, 2] = 2
     evaluation_id: str = Field(min_length=1)
     subject: Literal["candidate", "champion"]
     generated_at_utc: AwareDatetime
@@ -568,16 +580,40 @@ class ChallengerEvaluationReport(ContractModel):
     label_horizon_calendar_days: int = Field(ge=1)
     embargo_calendar_days: int = Field(ge=1)
     split_validation_passed: bool
+    evaluation_slice_sha256: str | None = Field(
+        default=None,
+        pattern=r"^[a-f0-9]{64}$",
+    )
+    training_seed: int | None = None
     metrics: dict[str, float] = Field(min_length=1)
     baseline_metrics: dict[str, float] = Field(default_factory=dict)
+    segment_metrics: dict[str, dict[str, float]] = Field(default_factory=dict)
+    research_metrics: dict[str, float] = Field(default_factory=dict)
+    operational_metrics: dict[str, float] = Field(default_factory=dict)
     validation_messages: list[str]
+    limitations: list[str] = Field(default_factory=list)
 
-    @field_validator("metrics", "baseline_metrics")
+    @field_validator("metrics", "baseline_metrics", "research_metrics", "operational_metrics")
     @classmethod
     def validate_finite_metrics(cls, value: dict[str, float]) -> dict[str, float]:
         invalid = [name for name, metric in value.items() if not math.isfinite(metric)]
         if invalid:
             raise ValueError(f"evaluation metrics are non-finite: {sorted(invalid)}")
+        return value
+
+    @field_validator("segment_metrics")
+    @classmethod
+    def validate_finite_segment_metrics(
+        cls, value: dict[str, dict[str, float]]
+    ) -> dict[str, dict[str, float]]:
+        invalid = [
+            f"{segment}.{name}"
+            for segment, metrics in value.items()
+            for name, metric in metrics.items()
+            if not math.isfinite(metric)
+        ]
+        if invalid:
+            raise ValueError(f"segment evaluation metrics are non-finite: {sorted(invalid)}")
         return value
 
     @model_validator(mode="after")
@@ -623,29 +659,222 @@ class ChallengerRunReport(ContractModel):
         return self
 
 
-class MetricGate(ContractModel):
+class PromotionGateDefinition(ContractModel):
     gate_id: str = Field(min_length=1)
     metric_name: str = Field(min_length=1)
+    comparison: GateComparison
     direction: Literal["higher_is_better", "lower_is_better"]
-    champion_value: float
-    candidate_value: float
+    minimum_delta: float = Field(default=0.0, ge=0.0)
+    maximum_regression: float = Field(default=0.0, ge=0.0)
+    absolute_threshold: float | None = None
+    required: bool = True
+    segment: str = "all"
+
+    @field_validator("absolute_threshold")
+    @classmethod
+    def validate_absolute_threshold(cls, value: float | None) -> float | None:
+        if value is not None and not math.isfinite(value):
+            raise ValueError("absolute gate thresholds must be finite")
+        return value
+
+    @model_validator(mode="after")
+    def validate_comparison_parameters(self) -> "PromotionGateDefinition":
+        uses_absolute = self.comparison in {
+            GateComparison.MINIMUM_ABSOLUTE,
+            GateComparison.MAXIMUM_ABSOLUTE,
+        }
+        if uses_absolute and self.absolute_threshold is None:
+            raise ValueError("absolute comparisons require absolute_threshold")
+        if not uses_absolute and self.absolute_threshold is not None:
+            raise ValueError("relative comparisons cannot define absolute_threshold")
+        return self
+
+
+class PromotionGatePolicy(ContractModel):
+    schema_version: Literal[1] = 1
+    policy_version: str = Field(min_length=1)
+    status: GatePolicyStatus = GatePolicyStatus.FIXTURE_ONLY
+    minimum_test_snapshots: int = Field(default=2, ge=1)
+    minimum_test_node_observations: int = Field(default=2, ge=1)
+    minimum_seed_count: int = Field(default=1, ge=1)
+    require_identical_evaluation_slice: bool = True
+    gates: list[PromotionGateDefinition] = Field(min_length=1)
+
+    @field_validator("gates")
+    @classmethod
+    def validate_unique_gate_ids(
+        cls, value: list[PromotionGateDefinition]
+    ) -> list[PromotionGateDefinition]:
+        gate_ids = [gate.gate_id for gate in value]
+        if len(gate_ids) != len(set(gate_ids)):
+            raise ValueError("promotion gate IDs must be unique")
+        return value
+
+
+class MetricGate(ContractModel):
+    schema_version: Literal[1] = 1
+    gate_id: str = Field(min_length=1)
+    metric_name: str = Field(min_length=1)
+    comparison: GateComparison = GateComparison.NON_INFERIORITY
+    direction: Literal["higher_is_better", "lower_is_better"]
+    champion_value: float | None = None
+    candidate_value: float | None = None
+    observed_delta: float | None = None
     minimum_delta: float = 0.0
     maximum_regression: float = 0.0
+    absolute_threshold: float | None = None
     required: bool = True
     segment: str = "all"
     outcome: GateOutcome
     reason: str = Field(min_length=1)
 
+    @field_validator(
+        "champion_value",
+        "candidate_value",
+        "observed_delta",
+        "minimum_delta",
+        "maximum_regression",
+        "absolute_threshold",
+    )
+    @classmethod
+    def require_finite_gate_value(cls, value: float | None) -> float | None:
+        if value is not None and not math.isfinite(value):
+            raise ValueError("gate values must be finite")
+        return value
+
 
 class PromotionReport(ContractModel):
-    schema_version: Literal[1] = 1
+    schema_version: Literal[1, 2] = 2
     report_id: str = Field(min_length=1)
+    challenger_run_id: str | None = None
+    challenger_report_path: str | None = None
+    challenger_report_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     candidate_bundle_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     current_champion_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
-    candidate_model_version: str = Field(min_length=1)
+    candidate_evaluation_id: str | None = None
+    candidate_evaluation_sha256: str | None = Field(
+        default=None,
+        pattern=r"^[a-f0-9]{64}$",
+    )
+    champion_evaluation_id: str | None = None
+    champion_evaluation_sha256: str | None = Field(
+        default=None,
+        pattern=r"^[a-f0-9]{64}$",
+    )
+    evaluation_slice_sha256: str | None = Field(
+        default=None,
+        pattern=r"^[a-f0-9]{64}$",
+    )
+    gate_code_commit: str | None = Field(default=None, pattern=r"^[a-f0-9]{40}$")
+    gate_environment_lock_sha256: str | None = Field(
+        default=None,
+        pattern=r"^[a-f0-9]{64}$",
+    )
+    gate_policy: PromotionGatePolicy | None = None
+    candidate_model_version: str | None = None
     target_alias: ModelAlias = ModelAlias.CHALLENGER
     gates: list[MetricGate]
     automated_outcome: GateOutcome
-    owner_approval_required: bool = True
+    owner_review_ready: bool = False
+    owner_approval_required: Literal[True] = True
     owner_decision_id: str | None = None
+    publication_performed: Literal[False] = False
+    limitations: list[str] = Field(default_factory=list)
     generated_at_utc: AwareDatetime
+
+    @model_validator(mode="after")
+    def validate_automated_outcome(self) -> "PromotionReport":
+        if self.gate_policy is None:
+            return self
+        results = {gate.gate_id: gate for gate in self.gates}
+        missing = [
+            definition.gate_id
+            for definition in self.gate_policy.gates
+            if definition.gate_id not in results
+        ]
+        if missing:
+            raise ValueError(f"promotion report is missing policy gates: {sorted(missing)}")
+        for definition in self.gate_policy.gates:
+            result = results[definition.gate_id]
+            binding = (
+                result.metric_name == definition.metric_name
+                and result.comparison is definition.comparison
+                and result.direction == definition.direction
+                and result.minimum_delta == definition.minimum_delta
+                and result.maximum_regression == definition.maximum_regression
+                and result.absolute_threshold == definition.absolute_threshold
+                and result.required == definition.required
+                and result.segment == definition.segment
+            )
+            if not binding:
+                raise ValueError(
+                    f"gate result differs from policy definition: {definition.gate_id}"
+                )
+        required = [gate for gate in self.gates if gate.required]
+        if any(gate.outcome is GateOutcome.FAIL for gate in required):
+            expected = GateOutcome.FAIL
+        elif (
+            any(gate.outcome is GateOutcome.INCONCLUSIVE for gate in required)
+            or self.gate_policy.status is GatePolicyStatus.FIXTURE_ONLY
+        ):
+            expected = GateOutcome.INCONCLUSIVE
+        else:
+            expected = GateOutcome.PASS
+        if self.automated_outcome is not expected:
+            raise ValueError("automated outcome does not match required gate outcomes")
+        if self.owner_review_ready != (expected is GateOutcome.PASS):
+            raise ValueError("owner_review_ready must match a complete automated pass")
+        return self
+
+
+class OwnerPromotionApproval(ContractModel):
+    schema_version: Literal[2] = 2
+    decision_id: str = Field(min_length=1)
+    approved_by: Literal["project-owner"]
+    approved_at_utc: AwareDatetime
+    owner_approved: Literal[True]
+    candidate_dir: str = Field(min_length=1)
+    candidate_bundle_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    promotion_report_path: str = Field(min_length=1)
+    promotion_report_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    promotion_report_id: str = Field(min_length=1)
+    expected_current_bundle_sha256: str | None = Field(
+        default=None,
+        pattern=r"^[a-f0-9]{64}$",
+    )
+    registered_model_name: str = Field(min_length=1)
+    candidate_model_version: str = Field(min_length=1)
+    expected_current_model_version: str | None = None
+
+    @model_validator(mode="after")
+    def validate_expected_current_binding(self) -> "OwnerPromotionApproval":
+        if (self.expected_current_bundle_sha256 is None) != (
+            self.expected_current_model_version is None
+        ):
+            raise ValueError("expected current bundle and model version must be supplied together")
+        return self
+
+
+class RollbackApproval(ContractModel):
+    schema_version: Literal[1] = 1
+    decision_id: str = Field(min_length=1)
+    approved_by: Literal["project-owner"]
+    approved_at_utc: AwareDatetime
+    owner_approved: Literal[True]
+    expected_current_bundle_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    target_rollback_bundle_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    registered_model_name: str | None = None
+    expected_current_model_version: str | None = None
+    target_rollback_model_version: str | None = None
+    reason: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_registry_binding(self) -> "RollbackApproval":
+        values = (
+            self.registered_model_name,
+            self.expected_current_model_version,
+            self.target_rollback_model_version,
+        )
+        if any(value is None for value in values) and any(value is not None for value in values):
+            raise ValueError("rollback registry fields must be supplied together")
+        return self

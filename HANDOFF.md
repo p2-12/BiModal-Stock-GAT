@@ -1,14 +1,15 @@
 # Handoff
 
-Updated: 2026-07-31
-Current phase: Phase RT / RT-5 foundation; gold-to-tensor prerequisite complete
+Updated: 2026-08-08
+Current phase: Phase RT / RT-5 evidence completion; gate/publication foundation implemented
 Checkpoint branch: `codex/reframe-foundation-checkpoint`, based on `bc4a947` from `main`
 Recovery checkpoint: `91beccf` preserves the audited foundation before cleanup
 Governance and repository-hygiene checkpoint: `7feb8d2`
 Implementation checkpoints: `db4c184` (MarketReason identity), `a11826b` (first package slice),
-`dd4190f` (causal XNYS labels), `7caf67f` (EOD completeness watermarks), and `4cd2019`
-(point-in-time EOD gold dataset), and `5642595` (configuration gates, provider readiness, and RT-3
-monitoring). The RT-4 and gold-to-tensor continuation after `5642595` remains uncommitted and
+`dd4190f` (causal XNYS labels), `7caf67f` (EOD completeness watermarks), `4cd2019`
+(point-in-time EOD gold dataset), `5642595` (configuration gates, provider readiness, and RT-3
+monitoring), and `8b37c89` (owner-gated RT-4 challenger plus gold-derived tensors). The RT-5
+gate/publication foundation is included in the current checkpoint commit. The branch remains
 unpushed.
 
 ## Mission and accepted boundary
@@ -255,33 +256,57 @@ under D-020.
   dataset paths and hashes match exactly. Independently built legacy arrays remain valid only for
   non-promotable research.
 
+### RT-5 gate, alias, publication, and rollback foundation
+
+- `marketreason.retraining.promotion` loads typed gate policy, validates immutable RT-4 evidence,
+  requires candidate/champion graph dataset, horizon, embargo, window, and exact slice hashes to
+  match, and evaluates improvement, non-inferiority, absolute, integrity, sample, and seed gates.
+- `ChallengerEvaluationReport` now records the deterministic evaluation-slice digest, training seed,
+  segment/research/operational metric surfaces, and limitations. Champion evaluation uses the
+  candidate's exact frozen split rather than its own potentially different split file.
+- The checked-in `configs/promotion_gates.yaml` is explicitly `fixture_only`, requires two seeds and
+  segment/research/API-smoke evidence, and therefore remains inconclusive for the current one-seed
+  RT-4 output. Missing evidence cannot be converted to a pass or owner-review readiness.
+- `src.pipeline.gate_challenger` writes one immutable, code/lock-bound, non-publishing gate report
+  from a clean committed worktree. The unsafe one-metric MLflow-stage `retrain.py` path is retired.
+- RT-4 candidates now require a passed RT-5 report plus schema-v2 owner approval bound to the exact
+  report, bundle, registered model/version, and expected current bundle/version. MLflow registration
+  tags bind the model version back to both bundle and report.
+- `src.pipeline.promote` applies `challenger`, `rollback`, and `champion` aliases with an atomic local
+  serving-pointer replacement and compensates both alias and pointer state on failure. A separate
+  exact owner approval gates rollback; promotion and rollback are idempotent when state is intact.
+- FastAPI bundle health exposes the registered model/version, promotion report ID, release
+  transition, and rollback availability. Approval files remain integrity-bound but unauthenticated,
+  and the UI remains read-only.
+
 ## Verification evidence
 
-The configuration/provider/RT-3 checkpoint, RT-4 offline continuation, and gold-to-tensor bridge
-were verified on 2026-07-31 from the repository root:
+The configuration/provider/RT-3 checkpoint, committed RT-4/gold-to-tensor bridge, and committed
+RT-5 gate/publication foundation were verified on 2026-08-08 from the repository root:
 
 ```text
 UV_CACHE_DIR=.uv-cache uv sync --all-extras --locked
                                                 229 packages resolved; 205 checked
 all provider/SEC/Postgres/Obsidian vars unset
-UV_CACHE_DIR=.uv-cache uv run pytest -q          82 passed, 6 known upstream warnings
+UV_CACHE_DIR=.uv-cache uv run pytest -q          87 passed, 6 known upstream warnings
 UV_CACHE_DIR=.uv-cache uv run black --check
-  src app tests scripts .agents/.../scripts      107 files unchanged
+  src app tests scripts .agents/.../scripts      113 files unchanged
 UV_CACHE_DIR=.uv-cache uv run ruff check
   src app tests scripts .agents/.../scripts      passed
 UV_CACHE_DIR=.uv-cache uv run mypy
-  src app scripts .agents/.../scripts            86 source files, no issues
+  src app scripts .agents/.../scripts            90 source files, no issues
 UV_CACHE_DIR=.uv-cache uv lock --check           229 packages resolved, lock current
 UV_CACHE_DIR=.uv-cache uv build --no-sources     package-only wheel and sdist built
-temporary external Python 3.12 wheel install    22 package modules imported outside repo
-config doctor offline / missing bakeoff         ready=true / ready=false, no values exposed
-provider fixtures + challenger/evaluate help    passed without provider HTTP or cache writes
+temporary external Python 3.12 wheel install    23 package modules imported outside repo
+config doctor offline / Obsidian                ready=true / optional, no values exposed
+gate/promote/retrain/config CLI smoke            passed without provider HTTP
+fake MLflow alias + pointer promotion/rollback  passed including smoke-failure compensation
 FastAPI TestClient health/monitor/sources       200/200/200
 uv run .../check_context.py --root .             24/24 detailed decisions; passed with
                                                 15 transparent reconstruction warnings
 git diff --check                               passed
 docker compose config                          unavailable; Docker is not installed
-Obsidian freshness check                       not run; no vault is configured
+Obsidian doctor                                 optional; no vault is configured
 ```
 
 The remaining warnings are the known two upstream PyTorch `torch.jit.script` deprecations and four
@@ -292,27 +317,34 @@ passwords. An actual Compose parse/build must be rerun on a Docker-equipped work
 
 The FastAPI smoke covers `/health`, `/monitor/live`, and `/sources/health`; with no persisted local
 report, the monitor correctly returned `unavailable`. No live provider call, full historical
-provider build, container build, remote CI, or provider terms/rights review was performed.
+provider build, real MLflow alias transaction, container build, remote CI, or provider terms/rights
+review was performed. A clean external wheel install required ordinary public-PyPI dependency
+downloads after the sandboxed attempt could not resolve DNS; no provider API or credential was used.
 
 ## Exact next implementation sequence
 
-1. Implement RT-5 multi-metric/non-inferiority gate reports, including identical candidate/champion
-   folds, calibration, segments, baselines, multiple seeds where material, research utility,
-   artifact/API smoke evidence, and explicit inconclusive outcomes.
-2. Replace deprecated MLflow stages with `champion`, `challenger`, and `rollback` aliases; add an
-   atomic alias/pointer transaction and tested rollback without weakening either D-020 owner gate.
-3. Continue offline until a live provider scorecard is deliberately scheduled. At that checkpoint,
+1. Complete RT-5 evaluation evidence: train/evaluate multiple seeds on identical purged walk-forward
+   folds; persist paired uncertainty; generate populated segment, baseline, research-utility,
+   cost/drawdown/benchmark, artifact, and candidate API-smoke evidence without touching the final
+   holdout repeatedly.
+2. Calibrate practical gate thresholds from a sufficiently long approved historical corpus, record
+   the proposed policy evidence, and obtain explicit owner approval before changing the checked-in
+   fixture-only policy to `owner_approved`.
+3. Run one real local-SQLite MLflow registration/alias/pointer promotion and rollback drill with a
+   fixture candidate after the policy/evidence gates can pass. Preserve the generated artifacts
+   outside Git and keep both D-020 owner approvals exact.
+4. Continue offline until a live provider scorecard is deliberately scheduled. At that checkpoint,
    request `ALPHA_VANTAGE_API_KEY` (secret) and `SEC_USER_AGENT` (contact identity);
    `STOOQ_API_KEY` remains optional unless Stooq rejects anonymous access. Store them in ignored
    `.env.local`, run the matching doctor checks, and make only bounded price/SEC sample requests.
-4. Score the live samples, review terms/rights, record a provider recommendation, and request the
+5. Score the live samples, review terms/rights, record a provider recommendation, and request the
    D-012 owner source decision before a full historical build, durable source selection, or paid
    tier. Do not enable news while D-017 is open.
-5. Calibrate real monitoring thresholds only after an approved provider produces sufficient stable
+6. Calibrate real monitoring thresholds only after an approved provider produces sufficient stable
    historical windows and elapsed matured-label blocks.
-6. Continue Phase 1 under `src/marketreason/` in small compatibility-preserving slices; keep the
+7. Continue Phase 1 under `src/marketreason/` in small compatibility-preserving slices; keep the
    current `src.*` entrypoints working until import/contract tests prove each move.
-7. Ask for D-017 only when paid/news storage, display, redistribution, or training would enter scope.
+8. Ask for D-017 only when paid/news storage, display, redistribution, or training would enter scope.
 
 ## Risks and non-completions
 
@@ -341,10 +373,16 @@ provider build, container build, remote CI, or provider terms/rights review was 
   fallback.
 - The offline bakeoff does not establish full-market coverage, commercial terms, or a winning
   provider. No provider purchase or durable selection is authorized.
-- `retrain.py` still uses deprecated MLflow stages and one validation loss; do not use it to promote.
+- The deprecated stage-transition `retrain.py` helper is disabled. The new alias path is covered by
+  a fake registry, not yet by a real local MLflow promotion/rollback drill.
 - RT-4 evaluates one configured seed on one frozen temporal holdout and records this limitation.
-  Multi-fold walk-forward retraining, multiple seeds, practical-delta/non-inferiority gates,
-  research-utility simulation, and API smoke evidence remain RT-5 work.
+  The RT-5 engine correctly marks the checked-in two-seed, segment, research-utility, and API-smoke
+  requirements inconclusive; generating that evidence remains open.
+- MLflow alias calls and the local serving pointer cannot share one database transaction. The
+  implementation snapshots and compensates both states on failure, but a process crash during the
+  external alias sequence still requires integrity inspection and a recovery command/runbook slice.
+- The fixture-only promotion policy is not historically calibrated or owner-approved. Do not edit
+  its status or use synthetic test thresholds for a real model release.
 - The approval JSON is integrity-bound but not authenticated or signed. Keep the UI read-only and
   require a candidate-specific owner decision.
 - The single-ticker `predict` path still presents a historical label, not inference. The API name is

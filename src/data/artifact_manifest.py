@@ -42,6 +42,7 @@ class ArtifactManifest:
     config_sha256: str | None = None
     environment_lock_sha256: str | None = None
     gold_to_tensor_lineage_verified: bool | None = None
+    training_seed: int | None = None
     generated_at_utc: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
     def to_dict(self) -> dict[str, Any]:
@@ -89,6 +90,9 @@ class ArtifactManifest:
             config_sha256=payload.get("config_sha256"),
             environment_lock_sha256=payload.get("environment_lock_sha256"),
             gold_to_tensor_lineage_verified=payload.get("gold_to_tensor_lineage_verified"),
+            training_seed=(
+                int(payload["training_seed"]) if payload.get("training_seed") is not None else None
+            ),
             generated_at_utc=payload.get(
                 "generated_at_utc", datetime.now(timezone.utc).isoformat()
             ),

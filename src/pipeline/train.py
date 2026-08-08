@@ -388,6 +388,7 @@ def main():
                 if challenger_request is not None
                 else None
             ),
+            training_seed=cfg.train.seed,
         )
         manifest.save(manifest_path)
         mlflow.log_artifact(str(model_path), artifact_path="")

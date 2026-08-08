@@ -11,7 +11,7 @@ from src.data.graph_dataset import GraphArrays, GraphSnapshotDataset, save_graph
 from src.data.price_features import FEATURE_COLS
 from src.data.scaling import PriceFeatureScaler
 from src.pipeline.common import build_model
-from src.pipeline.promote import REQUIRED_BUNDLE_FILES, inspect_bundle, promote_candidate
+from src.pipeline.promote import REQUIRED_BUNDLE_FILES, BundlePointer, inspect_bundle
 
 
 def _arrays():
@@ -185,24 +185,22 @@ def test_portfolio_prediction_resolves_owner_approved_bundle_pointer(tmp_path):
     candidate_dir = tmp_path / "candidate"
     arrays_path, *_ = _write_valid_bundle(candidate_dir)
     descriptor = inspect_bundle(candidate_dir)
-    approval_path = tmp_path / "approval.json"
-    approval_path.write_text(
-        json.dumps(
-            {
-                "schema_version": 1,
-                "decision_id": "PROM-TEST-001",
-                "approved_by": "project-owner",
-                "approved_at_utc": "2026-07-17T20:05:00+00:00",
-                "owner_approved": True,
-                "candidate_dir": str(candidate_dir.resolve()),
-                "candidate_bundle_sha256": descriptor.bundle_sha256,
-                "expected_current_bundle_sha256": None,
-            }
-        ),
-        encoding="utf-8",
-    )
     pointer_path = tmp_path / "serving" / "current_bundle.json"
-    promote_candidate(candidate_dir, approval_path, pointer_path)
+    pointer_path.parent.mkdir(parents=True)
+    pointer = BundlePointer(
+        schema_version=2,
+        bundle_dir=str(candidate_dir.resolve()),
+        bundle_sha256=descriptor.bundle_sha256,
+        file_sha256=descriptor.file_sha256,
+        decision_id="PROM-TEST-001",
+        approved_by="project-owner",
+        approved_at_utc="2026-07-17T20:05:00+00:00",
+        promoted_at_utc="2026-07-17T20:06:00+00:00",
+        registered_model_name="marketreason-gat",
+        model_version="1",
+        promotion_report_id="promotion-fixture",
+    )
+    pointer_path.write_text(json.dumps(pointer.to_dict()), encoding="utf-8")
     svc = _service(
         tmp_path,
         dataset_path=str(arrays_path),
@@ -224,3 +222,6 @@ def test_portfolio_prediction_resolves_owner_approved_bundle_pointer(tmp_path):
     assert out["model_status"] == "loaded_model"
     assert health["bundle_source"] == "approved_pointer"
     assert health["promotion_decision_id"] == "PROM-TEST-001"
+    assert health["registered_model_name"] == "marketreason-gat"
+    assert health["model_version"] == "1"
+    assert health["promotion_report_id"] == "promotion-fixture"

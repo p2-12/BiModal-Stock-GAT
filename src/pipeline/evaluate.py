@@ -174,10 +174,14 @@ def evaluate_local_bundle(
     bundle_dir: str | Path,
     subject: Literal["candidate", "champion"],
     output_path: str | Path | None = None,
+    split_bundle_dir: str | Path | None = None,
 ) -> ChallengerEvaluationReport:
     config_dir = Path(config_dir)
     dataset_path = Path(dataset_path).resolve()
     bundle_dir = Path(bundle_dir).resolve()
+    split_bundle_dir = (
+        Path(split_bundle_dir).resolve() if split_bundle_dir is not None else bundle_dir
+    )
     cfg = load_config(config_dir)
     dataset = load_dataset(dataset_path)
     descriptor = inspect_bundle(bundle_dir, require_promotable=False)
@@ -190,14 +194,15 @@ def evaluate_local_bundle(
         if manifest.training_dataset_sha256 != sha256_file(dataset_path):
             raise ValueError("bundle training dataset digest differs from evaluation dataset")
 
-    split_payload = _read_json(bundle_dir / "splits.json")
+    split_payload = _read_json(split_bundle_dir / "splits.json")
     test_indices, split_messages = _validate_frozen_splits(
         dataset,
         split_payload,
         embargo_days=cfg.data.embargo_days,
     )
     declared_test = [
-        int(value) for value in _read_json(bundle_dir / "test_indices.json").get("test_indices", [])
+        int(value)
+        for value in _read_json(split_bundle_dir / "test_indices.json").get("test_indices", [])
     ]
     if test_indices != declared_test:
         raise ValueError("test_indices.json differs from the frozen split manifest")
@@ -263,6 +268,20 @@ def evaluate_local_bundle(
         if isinstance(value, (int, float)) and np.isfinite(float(value))
     }
     test_dates = [dataset.arr.dates[index] for index in test_indices]
+    test_label_dates = [
+        str(value) for value in split_payload.get("label_dates", {}).get("test", [])
+    ]
+    slice_payload = {
+        "graph_dataset_sha256": sha256_file(dataset_path),
+        "test_indices": test_indices,
+        "test_dates": test_dates,
+        "test_label_dates": test_label_dates,
+        "label_horizon_calendar_days": manifest.forecast_horizon_days,
+        "embargo_calendar_days": cfg.data.embargo_days,
+    }
+    evaluation_slice_sha256 = hashlib.sha256(
+        json.dumps(slice_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
     node_count = len(dataset.arr.tickers)
     bundle_reference = ModelBundleReference(
         bundle_dir=descriptor.bundle_dir,
@@ -294,12 +313,24 @@ def evaluate_local_bundle(
         label_horizon_calendar_days=manifest.forecast_horizon_days,
         embargo_calendar_days=cfg.data.embargo_days,
         split_validation_passed=True,
+        evaluation_slice_sha256=evaluation_slice_sha256,
+        training_seed=manifest.training_seed,
         metrics=metrics,
         baseline_metrics=baseline_metrics,
+        operational_metrics={
+            "bundle_verified": 1.0,
+            "finite_output_ratio": 1.0,
+            "inference_failure_rate": 0.0,
+        },
         validation_messages=[
             *split_messages,
-            "candidate and baseline metrics use the frozen untouched test split",
+            f"{subject} and baseline metrics use the frozen untouched test split",
+            f"evaluation split source bundle: {split_bundle_dir}",
             "evaluation performs no publication or alias mutation",
+        ],
+        limitations=[
+            "This evaluation contains one configured training seed.",
+            "Segment and research-utility metrics require separate RT-5 evidence.",
         ],
     )
     if output_path is not None:
@@ -316,6 +347,7 @@ def main():
     source.add_argument("--model-uri")
     source.add_argument("--candidate-dir")
     p.add_argument("--output")
+    p.add_argument("--split-bundle-dir")
     p.add_argument("--subject", choices=["candidate", "champion"], default="candidate")
     args = p.parse_args()
 
@@ -326,6 +358,7 @@ def main():
             bundle_dir=args.candidate_dir,
             subject=args.subject,
             output_path=args.output,
+            split_bundle_dir=args.split_bundle_dir,
         )
         print(report.model_dump_json(indent=2))
         return
