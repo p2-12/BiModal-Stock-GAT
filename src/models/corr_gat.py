@@ -79,8 +79,15 @@ class CorrWeightedGAT(nn.Module):
             nn.Linear(gat_hidden, 1),
         )
 
-    def forward(self, price, text, text_mask, edge_index, edge_attr):
+    def forward(self, price, text, text_mask, edge_index, edge_attr, price_mask=None):
+        feature_coverage = None
+        if price_mask is not None:
+            price_mask = price_mask.bool()
+            price = torch.where(price_mask, price, torch.zeros_like(price))
+            feature_coverage = price_mask.float().mean(dim=(-1, -2), keepdim=False).unsqueeze(-1)
         price_h = self.price_encoder(price)  # [S, Dp]
+        if feature_coverage is not None:
+            price_h = price_h * feature_coverage
         text_h = self.text_proj(text)  # [S, D]
         fused = self.fusion(price_h, text_h, text_mask)  # [S, D]
 

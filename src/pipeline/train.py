@@ -8,9 +8,18 @@ from typing import Any
 import mlflow
 import torch
 import torch.nn.functional as F
+from pydantic import ValidationError
 from torch_geometric.loader import DataLoader
 
+from marketreason.contracts.retraining import ChallengerRunRequest
+from marketreason.data.gold import gold_snapshot_reference
 from marketreason.data.sessions import XNYS_LABEL_RULE_V1
+from marketreason.retraining.challenger import (
+    sha256_config_dir,
+    sha256_file,
+    validate_launch_evidence,
+)
+from marketreason.retraining.monitor import load_monitoring_report
 from src.config import load_config
 from src.data.artifact_manifest import ArtifactManifest
 from src.data.price_features import FEATURE_COLS
@@ -18,7 +27,7 @@ from src.pipeline.common import build_model, current_git_commit, load_dataset
 from src.services.logging import get_logger, new_trace_id
 from src.train.baselines import run_tabular_baselines
 from src.train.train_node import set_seed, train_node_model
-from src.train.trainer import prepare_data_item
+from src.train.trainer import prepare_data_item, valid_target_mask
 
 
 def _write_json(path: Path, payload: dict[str, Any]) -> None:
@@ -90,11 +99,25 @@ def _fit_temperature_calibration(
             for batch in loader:
                 batch = batch.to(device)
                 out = model(
-                    batch.price, batch.text, batch.text_mask, batch.edge_index, batch.edge_attr
+                    batch.price,
+                    batch.text,
+                    batch.text_mask,
+                    batch.edge_index,
+                    batch.edge_attr,
+                    price_mask=getattr(batch, "price_mask", None),
                 )
                 logits = out["logits"] if isinstance(out, dict) else out
-                logits_all.append(logits.detach().cpu())
-                labels_all.append(batch.y.view(-1).detach().cpu())
+                target_mask = valid_target_mask(batch)
+                if target_mask.any():
+                    logits_all.append(logits[target_mask].detach().cpu())
+                    labels_all.append(batch.y.view(-1)[target_mask].detach().cpu())
+        if not logits_all:
+            return {
+                "method": "identity_temperature",
+                "temperature": 1.0,
+                "fitted": False,
+                "reason": "no_valid_validation_targets",
+            }
         logits = torch.cat(logits_all, dim=0)
         labels = torch.cat(labels_all, dim=0)
         temps = torch.linspace(0.5, 5.0, steps=91)
@@ -122,6 +145,10 @@ def main():
     p.add_argument("--dataset", required=True)
     p.add_argument("--output-dir", default="artifacts")
     p.add_argument("--run-baselines", action="store_true")
+    p.add_argument(
+        "--challenger-request",
+        help="Owner-approved immutable RT-4 request that binds this isolated candidate run.",
+    )
     p.add_argument("--publish-current", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--current-dir", help=argparse.SUPPRESS)
     args = p.parse_args()
@@ -132,7 +159,58 @@ def main():
             "train into a candidate directory and use the owner-approved promotion workflow"
         )
 
+    challenger_request = None
+    if args.challenger_request:
+        try:
+            challenger_request = ChallengerRunRequest.model_validate_json(
+                Path(args.challenger_request).read_text(encoding="utf-8")
+            )
+        except (OSError, ValidationError) as exc:
+            p.error(f"cannot load challenger request: {exc}")
+        inputs = challenger_request.inputs
+        if Path(args.dataset).resolve() != Path(inputs.graph_dataset_path).resolve():
+            p.error("challenger request graph dataset path does not match --dataset")
+        if sha256_file(args.dataset) != inputs.graph_dataset_sha256:
+            p.error("challenger request graph dataset digest does not match --dataset")
+        if sha256_file(inputs.graph_arrays_path) != inputs.graph_arrays_sha256:
+            p.error("challenger request graph-array digest no longer matches")
+        if sha256_file(inputs.dataset_manifest_path) != inputs.dataset_manifest_sha256:
+            p.error("challenger request dataset-manifest digest no longer matches")
+        if sha256_file(inputs.monitoring_report_path) != inputs.monitoring_report_sha256:
+            p.error("challenger request monitoring-report digest no longer matches")
+        if gold_snapshot_reference(inputs.gold_snapshot.manifest_path) != inputs.gold_snapshot:
+            p.error("challenger request gold snapshot reference no longer matches")
+        try:
+            validate_launch_evidence(
+                load_monitoring_report(inputs.monitoring_report_path),
+                inputs,
+            )
+        except RuntimeError as exc:
+            p.error(str(exc))
+        if Path(args.config_dir).resolve() != Path(inputs.config_dir).resolve():
+            p.error("challenger request config directory does not match --config-dir")
+        if sha256_config_dir(args.config_dir) != inputs.config_sha256:
+            p.error("challenger request config digest does not match --config-dir")
+        if sha256_file(inputs.environment_lock_path) != inputs.environment_lock_sha256:
+            p.error("challenger request environment lock digest no longer matches")
+        if current_git_commit() != inputs.code_commit:
+            p.error("challenger request code commit does not match the current checkout")
+        if Path(args.output_dir).resolve() != Path(challenger_request.candidate_output_dir):
+            p.error("challenger request candidate directory does not match --output-dir")
+
     cfg = load_config(args.config_dir)
+    if challenger_request is not None:
+        inputs = challenger_request.inputs
+        if cfg.data.dataset_version != inputs.dataset_version:
+            p.error("challenger request dataset version does not match configuration")
+        if cfg.data.feature_schema_version != inputs.feature_schema_version:
+            p.error("challenger request feature schema does not match configuration")
+        if cfg.data.forecast_horizon_days != inputs.label_horizon_calendar_days:
+            p.error("challenger request label horizon does not match configuration")
+        if cfg.data.embargo_days != inputs.embargo_calendar_days:
+            p.error("challenger request embargo does not match configuration")
+        if cfg.train.seed != inputs.seed:
+            p.error("challenger request seed does not match configuration")
     if cfg.train.mlflow_tracking_uri:
         mlflow.set_tracking_uri(cfg.train.mlflow_tracking_uri)
     mlflow.set_experiment(cfg.train.experiment_name)
@@ -226,11 +304,15 @@ def main():
         }
         dataset_shape = {
             "price": list(dataset.arr.price.shape),
+            "price_mask": list(dataset.arr.resolved_price_mask().shape),
+            "node_mask": list(dataset.arr.resolved_node_mask().shape),
+            "label_mask": list(dataset.arr.resolved_label_mask().shape),
             "text": list(dataset.arr.text.shape),
             "text_mask": list(dataset.arr.text_mask.shape),
             "future_ret": list(dataset.arr.future_ret.shape),
             "snapshot_count": len(dataset.arr.dates),
             "ticker_count": len(dataset.arr.tickers),
+            "valid_label_count": int(dataset.arr.resolved_label_mask().sum()),
         }
         manifest = ArtifactManifest(
             dataset_version=cfg.data.dataset_version,
@@ -248,7 +330,7 @@ def main():
             source_versions={
                 "price_training": cfg.data.price_source,
                 "price_serving": "alpha_vantage_time_series_daily",
-                "news": "alpha_vantage_news_sentiment,sec_edgar,gdelt",
+                "news": "blocked-by-D-017",
             },
             model_path=str(model_path),
             calibration_path=str(calibration_path),
@@ -259,6 +341,53 @@ def main():
             git_commit=git_commit,
             dataset_shape=dataset_shape,
             ticker_universe=list(dataset.arr.tickers),
+            listing_universe=list(dataset.arr.resolved_listing_ids()),
+            challenger_run_id=(
+                challenger_request.run_id if challenger_request is not None else None
+            ),
+            gold_snapshot_id=(
+                challenger_request.inputs.gold_snapshot.snapshot_id
+                if challenger_request is not None
+                else None
+            ),
+            gold_manifest_sha256=(
+                challenger_request.inputs.gold_snapshot.manifest_sha256
+                if challenger_request is not None
+                else None
+            ),
+            monitoring_report_id=(
+                challenger_request.inputs.monitoring_report_id
+                if challenger_request is not None
+                else None
+            ),
+            monitoring_decision_id=(
+                challenger_request.inputs.monitoring_decision_id
+                if challenger_request is not None
+                else None
+            ),
+            training_dataset_sha256=(
+                challenger_request.inputs.graph_dataset_sha256
+                if challenger_request is not None
+                else None
+            ),
+            dataset_manifest_sha256=(
+                challenger_request.inputs.dataset_manifest_sha256
+                if challenger_request is not None
+                else None
+            ),
+            config_sha256=(
+                challenger_request.inputs.config_sha256 if challenger_request is not None else None
+            ),
+            environment_lock_sha256=(
+                challenger_request.inputs.environment_lock_sha256
+                if challenger_request is not None
+                else None
+            ),
+            gold_to_tensor_lineage_verified=(
+                challenger_request.inputs.gold_to_tensor_lineage_verified
+                if challenger_request is not None
+                else None
+            ),
         )
         manifest.save(manifest_path)
         mlflow.log_artifact(str(model_path), artifact_path="")

@@ -20,6 +20,14 @@ and expands inclusive listing validity into the expected XNYS session universe.
 `marketreason.data.gold` materializes that universe with cutoff-visible raw EOD bars into
 deterministic Parquet, completeness evidence, and a hash-bearing manifest.
 
+Tensor-lineage update, 2026-07-31: `marketreason.data.graph_tensors` now derives deterministic,
+pickle-free graph arrays from one exact gold observation Parquet. Stable listing IDs and explicit
+feature/node/label masks preserve symbol changes, ticker reuse, IPO/delist validity, and missing
+bars without imputation. A thin model-side CLI writes the PyTorch cache and a typed manifest that
+binds gold, code, lock, schema, parameters, and output hashes. The dense fixed-node representation
+is appropriate for the current acceptance slice; a full-market build will require measured
+partitioning or sparse/dynamic-node work before claiming scale.
+
 Provider-readiness update, 2026-07-30: D-024 adds secret-aware local settings and capability checks.
 Live fixture refresh is explicitly opt-in, checks configuration before HTTP, and uses a shared
 HTTPX/Tenacity timeout/retry/failure policy for Alpha Vantage price and SEC samples. A network-free
@@ -316,10 +324,10 @@ Point-in-time active-universe derivation and deterministic gold persistence are 
 network-free fixtures. The offline response-fixture scorecard and gated price/SEC sample command are
 also implemented. No live scorecard has been run and no source has been selected.
 
-1. Freeze provider-agnostic Pydantic records and the Arrow/Pandera schemas; include identity and dual
-   time before adding features.
-2. Extend the implemented point-in-time listing validity and gold-persistence slice only when a
-   provider bakeoff supplies scored identity/correction evidence.
+1. Retain the implemented provider-agnostic Pydantic/Arrow/Pandera records, dual-time semantics,
+   gold manifests, and mask-aware graph-tensor derivation as the acceptance contract.
+2. Extend full-market listing history and size the tensor partition/sparse representation only when
+   a provider bakeoff supplies scored identity/correction evidence and a measured universe.
 3. Extend the shared HTTPX/Tenacity policy from the explicit Alpha Vantage/SEC fixture refresh into
    remaining price/filing clients. Keep news clients disabled while D-017 is open.
 4. Implement one price candidate and SEC EDGAR end to end into bronze/silver/gold Parquet; query it

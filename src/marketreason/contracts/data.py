@@ -282,3 +282,71 @@ class GoldSnapshotReference(ContractModel):
     security_master_build_id: str = Field(min_length=1)
     validation_status: Literal["passed", "failed"]
     completeness: EodCompletenessReport
+
+
+class GraphTensorManifest(ContractModel):
+    """Immutable lineage from one gold observation snapshot to model-ready graph tensors."""
+
+    schema_version: Literal[1] = 1
+    build_id: str = Field(min_length=1)
+    dataset_version: str = Field(min_length=1)
+    feature_schema_version: str = Field(min_length=1)
+    feature_names: list[str] = Field(min_length=1)
+    feature_schema_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    generated_at_utc: AwareDatetime
+    available_cutoff_utc: AwareDatetime
+    start_session: date
+    end_session: date
+    calendar_name: str = Field(min_length=1)
+    label_rule: str = Field(min_length=1)
+    forecast_horizon_days: int = Field(ge=1)
+    lookback: int = Field(ge=1)
+    stride: int = Field(ge=1)
+    topk: int = Field(ge=1)
+    corr_window: int = Field(ge=2)
+    use_abs_corr: bool
+    market_proxy_listing_id: str = Field(min_length=1)
+    node_identity: Literal["listing_id"] = "listing_id"
+    listing_ids: list[str] = Field(min_length=1)
+    ticker_labels: list[str] = Field(min_length=1)
+    gold_snapshot_id: str = Field(min_length=1)
+    gold_manifest_path: str = Field(min_length=1)
+    gold_manifest_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    gold_observations: ObjectDigest
+    gold_to_tensor_lineage_verified: Literal[True] = True
+    stable_outputs: dict[str, str] = Field(default_factory=dict)
+    versioned_outputs: dict[str, str] = Field(min_length=2)
+    output_sha256: dict[str, str] = Field(min_length=2)
+    shape_summary: dict[str, list[int] | int | str | bool | None]
+    mask_semantics: dict[str, str] = Field(min_length=3)
+    excluded_snapshot_count: int = Field(ge=0)
+    validation_status: Literal["passed"]
+    validation_messages: list[str] = Field(min_length=1)
+    code_commit: str = Field(pattern=r"^[a-f0-9]{40}$")
+    environment_lock_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+    @model_validator(mode="after")
+    def validate_graph_tensor_manifest(self) -> "GraphTensorManifest":
+        if self.end_session < self.start_session:
+            raise ValueError("end_session must not precede start_session")
+        if len(set(self.feature_names)) != len(self.feature_names):
+            raise ValueError("feature_names must be unique")
+        if len(set(self.listing_ids)) != len(self.listing_ids):
+            raise ValueError("listing_ids must be unique")
+        if len(self.ticker_labels) != len(self.listing_ids):
+            raise ValueError("ticker_labels must align one-to-one with listing_ids")
+        required_outputs = {"arrays", "dataset"}
+        if not required_outputs.issubset(self.versioned_outputs):
+            raise ValueError("versioned_outputs must include arrays and dataset")
+        if set(self.output_sha256) != required_outputs:
+            raise ValueError("output_sha256 must contain exactly arrays and dataset")
+        invalid_hashes = [
+            name
+            for name, digest in self.output_sha256.items()
+            if len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest)
+        ]
+        if invalid_hashes:
+            raise ValueError(f"invalid output hashes: {sorted(invalid_hashes)}")
+        if self.market_proxy_listing_id not in self.listing_ids:
+            raise ValueError("market_proxy_listing_id must be present in listing_ids")
+        return self

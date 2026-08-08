@@ -85,23 +85,45 @@ def _status(
     return MetricStatus.PASS
 
 
+def _price_mask(arrays: GraphArrayView) -> np.ndarray:
+    value = getattr(arrays, "price_mask", None)
+    if value is None:
+        return np.ones_like(arrays.price, dtype=bool)
+    return np.asarray(value, dtype=bool)
+
+
+def _node_mask(arrays: GraphArrayView) -> np.ndarray:
+    value = getattr(arrays, "node_mask", None)
+    if value is None:
+        return np.ones(arrays.price.shape[:2], dtype=bool)
+    return np.asarray(value, dtype=bool)
+
+
 def _edge_set(
     arrays: GraphArrayView, indices: range, topk: int, corr_window: int
 ) -> set[tuple[int, int]]:
     edges: set[tuple[int, int]] = set()
+    price_mask = _price_mask(arrays)
+    node_mask = _node_mask(arrays)
     for index in indices:
         price = arrays.price[index]
         window = min(corr_window, price.shape[1])
-        returns = np.asarray(price[:, -window:, 0], dtype=float)
+        valid_nodes = node_mask[index] & price_mask[index, :, -window:, 0].all(axis=1)
+        node_indices = np.flatnonzero(valid_nodes)
+        if len(node_indices) < 2:
+            continue
+        returns = np.asarray(price[node_indices, -window:, 0], dtype=float)
         correlation = np.corrcoef(returns)
         correlation = np.nan_to_num(correlation, nan=0.0, posinf=0.0, neginf=0.0)
         for source in range(correlation.shape[0]):
             order = np.argsort(-np.abs(correlation[source]))
             for target_value in [value for value in order if value != source][:topk]:
-                target = int(target_value)
-                edges.add((source, target))
-                edges.add((target, source))
-            edges.add((source, source))
+                source_node = int(node_indices[source])
+                target_node = int(node_indices[int(target_value)])
+                edges.add((source_node, target_node))
+                edges.add((target_node, source_node))
+            source_node = int(node_indices[source])
+            edges.add((source_node, source_node))
     return edges
 
 
@@ -112,11 +134,21 @@ def _graph_turnover(reference: set[tuple[int, int]], current: set[tuple[int, int
     return float(1.0 - len(reference & current) / len(union))
 
 
-def _window(dates: list[str], indices: range, ticker_count: int) -> TimeWindow:
+def _window(
+    dates: list[str],
+    indices: range,
+    ticker_count: int,
+    node_mask: np.ndarray | None = None,
+) -> TimeWindow:
+    sample_count = (
+        int(node_mask[indices.start : indices.stop].sum())
+        if node_mask is not None
+        else len(indices) * ticker_count
+    )
     return TimeWindow(
         start_at_utc=_aware_date(dates[indices.start]),
         end_at_utc=_aware_date(dates[indices.stop - 1]),
-        sample_count=len(indices) * ticker_count,
+        sample_count=sample_count,
     )
 
 
@@ -456,8 +488,19 @@ def generate_monitoring_report(
     reference_start = current_start - policy.reference_size
     reference_indices = range(reference_start, current_start)
     current_indices = range(current_start, current_stop)
-    reference_window = _window(arrays.dates, reference_indices, len(arrays.tickers))
-    current_window = _window(arrays.dates, current_indices, len(arrays.tickers))
+    node_mask = _node_mask(arrays)
+    reference_window = _window(
+        arrays.dates,
+        reference_indices,
+        len(arrays.tickers),
+        node_mask,
+    )
+    current_window = _window(
+        arrays.dates,
+        current_indices,
+        len(arrays.tickers),
+        node_mask,
+    )
     computed_at = current_window.end_at_utc
     report_seed = ":".join(
         [
@@ -482,9 +525,13 @@ def generate_monitoring_report(
 
     reference_latest = arrays.price[reference_indices.start : reference_indices.stop, :, -1, :]
     current_latest = arrays.price[current_indices.start : current_indices.stop, :, -1, :]
+    price_mask = _price_mask(arrays)
+    reference_latest_mask = price_mask[reference_indices.start : reference_indices.stop, :, -1, :]
+    current_latest_mask = price_mask[current_indices.start : current_indices.stop, :, -1, :]
     metrics: list[MonitorMetric] = []
 
-    finite_ratio = float(np.isfinite(current_latest).mean())
+    declared_current = current_latest[current_latest_mask]
+    finite_ratio = float(np.isfinite(declared_current).mean()) if declared_current.size else 0.0
     metrics.append(
         MonitorMetric(
             metric_id=_metric_id(report_seed, "data.finite_ratio"),
@@ -524,7 +571,16 @@ def generate_monitoring_report(
 
     for feature_index, feature_name in enumerate(PRICE_FEATURE_NAMES):
         value = _ks_statistic(
-            reference_latest[..., feature_index], current_latest[..., feature_index]
+            np.where(
+                reference_latest_mask[..., feature_index],
+                reference_latest[..., feature_index],
+                np.nan,
+            ),
+            np.where(
+                current_latest_mask[..., feature_index],
+                current_latest[..., feature_index],
+                np.nan,
+            ),
         )
         metric_name = f"feature.ks.{feature_name}"
         metrics.append(

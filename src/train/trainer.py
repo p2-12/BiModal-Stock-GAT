@@ -90,11 +90,20 @@ def model_logits_and_return(out):
     return out, None
 
 
+def valid_target_mask(data, target: torch.Tensor | None = None) -> torch.Tensor:
+    if hasattr(data, "label_mask"):
+        mask: torch.Tensor = data.label_mask.view(-1).bool()
+        return mask
+    size = int(target.numel()) if target is not None else int(data.y.view(-1).numel())
+    return torch.ones(size, dtype=torch.bool, device=data.y.device)
+
+
 def prepare_data_item(data, task, lo=None, hi=None, scaler: PriceFeatureScaler | None = None):
     if not hasattr(data, "y_reg"):
         data.y_reg = data.y.clone()
     if scaler is not None:
-        data.price = scaler.transform_tensor(data.price)
+        price_mask = data.price_mask if hasattr(data, "price_mask") else None
+        data.price = scaler.transform_tensor(data.price, price_mask)
     if task in {"classify", "dual"}:
         y = scalar_regression_target(data.y_reg).detach().cpu().numpy()
         data.y = torch.tensor(to_3class_labels(y, lo, hi), dtype=torch.long)
@@ -129,7 +138,12 @@ def train_node_model(
     )
     lo = hi = None
     if task in {"classify", "dual"}:
-        train_future = np.stack([dataset[i].y.detach().cpu().numpy() for i in tr_idx], axis=0)
+        train_values = []
+        for index in tr_idx:
+            item = dataset[int(index)]
+            target = item.y.view(-1)
+            train_values.append(target[valid_target_mask(item, target)].detach().cpu().numpy())
+        train_future = np.concatenate(train_values)
         lo, hi = thresholds_from_train(train_future, mode=label_mode, k=threshold_k)
 
     scaler = scaler or PriceFeatureScaler.fit_dataset(dataset, tr_idx, FEATURE_COLS)
@@ -166,20 +180,32 @@ def train_node_model(
         for batch in tr_loader:
             batch = batch.to(device)
             opt.zero_grad()
-            out = model(batch.price, batch.text, batch.text_mask, batch.edge_index, batch.edge_attr)
+            out = model(
+                batch.price,
+                batch.text,
+                batch.text_mask,
+                batch.edge_index,
+                batch.edge_attr,
+                price_mask=getattr(batch, "price_mask", None),
+            )
             logits, pred_return = model_logits_and_return(out)
             target_return = scalar_regression_target(batch.y_reg)
+            target_mask = valid_target_mask(batch, target_return)
+            if not target_mask.any():
+                continue
             if task == "classify":
-                loss = cls_criterion(logits, batch.y.view(-1))
+                loss = cls_criterion(logits[target_mask], batch.y.view(-1)[target_mask])
             elif task == "regress":
                 reg_out = pred_return if pred_return is not None else logits.view(-1)
-                loss = reg_criterion(reg_out, target_return)
+                loss = reg_criterion(reg_out[target_mask], target_return[target_mask])
             else:
                 if pred_return is None:
                     raise RuntimeError("dual task requires model to return pred_return")
                 loss = cls_criterion(
-                    logits, batch.y.view(-1)
-                ) + regression_loss_weight * reg_criterion(pred_return, target_return)
+                    logits[target_mask], batch.y.view(-1)[target_mask]
+                ) + regression_loss_weight * reg_criterion(
+                    pred_return[target_mask], target_return[target_mask]
+                )
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             opt.step()
@@ -193,21 +219,31 @@ def train_node_model(
             for batch in va_loader:
                 batch = batch.to(device)
                 out = model(
-                    batch.price, batch.text, batch.text_mask, batch.edge_index, batch.edge_attr
+                    batch.price,
+                    batch.text,
+                    batch.text_mask,
+                    batch.edge_index,
+                    batch.edge_attr,
+                    price_mask=getattr(batch, "price_mask", None),
                 )
                 logits, pred_return = model_logits_and_return(out)
                 target_return = scalar_regression_target(batch.y_reg)
+                target_mask = valid_target_mask(batch, target_return)
+                if not target_mask.any():
+                    continue
                 if task == "classify":
-                    loss = cls_criterion(logits, batch.y.view(-1))
+                    loss = cls_criterion(logits[target_mask], batch.y.view(-1)[target_mask])
                 elif task == "regress":
                     reg_out = pred_return if pred_return is not None else logits.view(-1)
-                    loss = reg_criterion(reg_out, target_return)
+                    loss = reg_criterion(reg_out[target_mask], target_return[target_mask])
                 else:
                     if pred_return is None:
                         raise RuntimeError("dual task requires model to return pred_return")
                     loss = cls_criterion(
-                        logits, batch.y.view(-1)
-                    ) + regression_loss_weight * reg_criterion(pred_return, target_return)
+                        logits[target_mask], batch.y.view(-1)[target_mask]
+                    ) + regression_loss_weight * reg_criterion(
+                        pred_return[target_mask], target_return[target_mask]
+                    )
                 va_loss += loss.item()
                 nb += 1
         va_loss /= max(1, nb)

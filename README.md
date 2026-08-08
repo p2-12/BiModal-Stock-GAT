@@ -155,7 +155,7 @@ not silently replaced with a later session. Splits are chronological with a 30-d
 **Current limitation:** this command is a prototype promotion helper, not a complete retraining loop.
 It expects an existing candidate run, compares one validation-loss metric, and uses deprecated MLflow
 stages. Direct publication from training is now rejected, but the drift, challenger-validation,
-registry-alias, and rollback loop remains to be built as specified in
+registry-alias, and rollback loop is being replaced by the owner-gated RT-4/RT-5 flow specified in
 [`docs/knowledge/retraining-loop.md`](docs/knowledge/retraining-loop.md).
 
 ```bash
@@ -199,8 +199,10 @@ uv run python -m src.pipeline.register \
 ```
 
 The current `src/pipeline/retrain.py` only compares one candidate metric with the registered
-champion. Phase RT will replace this with measured drift, isolated challengers, walk-forward and
-multi-metric gates, MLflow aliases, explicit owner approval, atomic publication, and rollback.
+champion. RT-4 now provides measured eligibility input, owner-gated isolated challengers, immutable
+local evaluation, and non-publishing reports. RT-5 will replace the remaining helper with
+walk-forward/multi-metric gates, MLflow aliases, explicit owner promotion approval, atomic
+publication, and rollback.
 
 The first D-020 safety slice is available now. Inspect and hash a complete candidate without
 publishing it:
@@ -344,6 +346,29 @@ The v1 gold dataset uses one declared price-adjustment policy (`raw` by default)
 and a 30-calendar-day label horizon. Rights default to `unknown`; do not retain, display,
 redistribute, or train on news until D-017 is decided.
 
+Build the model-ready graph tensors only from that immutable gold snapshot:
+
+```bash
+uv run python -m src.pipeline.build_graph_tensors \
+  --gold-manifest artifacts/datasets/gold/eod_observations/<version>/<snapshot>/manifest.json \
+  --market-proxy-listing-id <stable-SPY-listing-id> \
+  --config-dir configs \
+  --environment-lock uv.lock \
+  --output-root artifacts/datasets
+```
+
+The gold snapshot's dataset version must currently match `dataset_version` in `configs/data.yaml`.
+The command requires a clean committed worktree so its code identity is reproducible, but it needs
+no provider connection or credential. It writes deterministic, pickle-free graph arrays, a
+PyTorch dataset cache, and a typed manifest under
+`gold/graph_tensors/dataset_version=<version>/build_id=<hash>/`.
+
+Nodes use stable `listing_id` identity, so ticker reuse and symbol changes do not merge securities.
+Missing values are stored as numeric zero only in the cache and remain governed by explicit
+per-feature, active-node, and exact-label masks. No market value is forward- or backward-filled.
+Scaling, graph edges, training losses, calibration, baselines, monitoring, and evaluation all
+exclude masked observations. News tensors remain empty while D-017 is unresolved.
+
 ### RT-3 prediction and delayed-label evidence
 
 Persist typed champion outputs supplied as JSON or JSONL:
@@ -368,6 +393,52 @@ Pass the resulting manifests to `src.pipeline.monitor` with `--prediction-manife
 `--outcome-manifest`. Candidate thresholds can be derived from integrity-verified stable history
 with `src.pipeline.calibrate_monitoring`; the output is always marked unapproved and cannot update
 policy automatically.
+
+### RT-4 owner-gated challenger execution
+
+RT-4 composes validation, isolated training, frozen-holdout evaluation, and an immutable challenger
+report. It requires no provider credentials, but it does require a clean committed worktree, an
+eligible persisted monitor, and a candidate-specific owner launch decision.
+
+First print the exact evidence the decision must bind:
+
+```bash
+uv run python -m src.pipeline.challenger inspect \
+  --monitor-report artifacts/monitoring/latest.json \
+  --gold-manifest <gold/manifest.json> \
+  --graph-arrays artifacts/graph_arrays.npz \
+  --dataset artifacts/graph_dataset.pt \
+  --dataset-manifest <dataset_manifest.json> \
+  --config-dir configs \
+  --environment-lock uv.lock
+```
+
+The owner—not the pipeline—creates a `ChallengerLaunchApproval` JSON with
+`owner_approved=true`, `approved_by="project-owner"`, an aware approval timestamp and decision ID,
+and every value under the printed `approval_bindings`. Execute only that reviewed approval:
+
+```bash
+uv run python -m src.pipeline.challenger run \
+  --monitor-report artifacts/monitoring/latest.json \
+  --gold-manifest <gold/manifest.json> \
+  --graph-arrays artifacts/graph_arrays.npz \
+  --dataset artifacts/graph_dataset.pt \
+  --dataset-manifest <dataset_manifest.json> \
+  --config-dir configs \
+  --environment-lock uv.lock \
+  --launch-approval <owner-approved-launch.json> \
+  --output-root artifacts
+```
+
+The content-derived run directory holds `request.json`, an isolated candidate bundle, candidate and
+optional champion evaluations, and `report.json`. Repeating a complete run returns the same report;
+partial or mutated evidence is rejected. No serving pointer or MLflow alias is changed.
+
+Use the `build_graph_tensors` outputs and manifest above to obtain verified gold-to-tensor lineage.
+RT-4 rejects a manifest that claims verified lineage unless its gold, array, and PyTorch dataset
+hashes match exactly. Legacy graph tensors remain unverified and `promote inspect` rejects their
+challengers. RT-5 multi-gate evaluation is still required before any challenger can become
+promotion-ready.
 
 ### Local deployment
 

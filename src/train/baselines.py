@@ -26,9 +26,14 @@ def _flatten_samples(dataset, indices):
         # Last timestep features are a compact tabular baseline over node samples.
         x = data.price[:, -1, :].detach().cpu().numpy()
         r = data.y.detach().cpu().numpy()
-        xs.append(x)
-        rs.append(r)
-        ys.append(r)
+        mask = (
+            data.label_mask.view(-1).detach().cpu().numpy().astype(bool)
+            if hasattr(data, "label_mask")
+            else np.ones(r.reshape(-1).shape, dtype=bool)
+        )
+        xs.append(x[mask])
+        rs.append(r[mask])
+        ys.append(r[mask])
     return np.vstack(xs), np.concatenate(ys), np.concatenate(rs)
 
 

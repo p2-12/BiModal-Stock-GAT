@@ -302,8 +302,9 @@ preserved, the approval-evidence field says so explicitly.
 - Alternatives: Postgres-only; warehouse-first; current pickle/NPZ artifacts.
 - Consequences: Every build records source and schema identity; generated data remains outside Git.
 - Evidence: `docs/knowledge/professional-data-stack.md`.
-- Implementation evidence: The RT-2 slice writes immutable bronze data, Parquet silver data,
-  manifests, and DuckDB cutoff queries.
+- Implementation evidence: The RT-2 slice writes immutable bronze data, Parquet silver/gold data,
+  manifests, and DuckDB cutoff queries. The gold-to-tensor bridge adds deterministic, explicit-mask
+  numerical caches whose manifest binds the canonical gold inputs and output hashes.
 - Revisit when: Scale or multi-user operation demonstrates a warehouse requirement.
 - History: Accepted on 2026-07-17; rationale record reconstructed on 2026-07-30.
 
@@ -404,8 +405,9 @@ preserved, the approval-evidence field says so explicitly.
 - Consequences: Phase RT becomes the first build milestone. Drift is evidence for challenger
   evaluation, not automatic proof that promotion is beneficial.
 - Evidence: `docs/knowledge/retraining-loop.md` and `WORKPLAN.md`.
-- Implementation evidence: RT-0/RT-1 and partial RT-2 through RT-5 controls are implemented and
-  verified in the locked environment.
+- Implementation evidence: RT-0 through the RT-4 offline foundation, including deterministic
+  gold-derived graph tensors, are implemented and verified in the locked environment. RT-5 gates,
+  registry transactions, and rollback remain partial.
 - Revisit when: The loop completes its exit criteria and can reproduce training, drift decisions,
   champion/challenger evaluation, promotion, and rollback.
 - History: Accepted on 2026-07-17; rationale fields normalized on 2026-07-30.
@@ -427,8 +429,12 @@ preserved, the approval-evidence field says so explicitly.
   or change the served model by itself. Promotion remains gated by the full validation report,
   atomic publication, smoke tests, and rollback readiness.
 - Evidence: `docs/knowledge/retraining-loop.md` and `docs/runbooks/retrain.md`.
-- Implementation evidence: Candidate isolation, digest-bound approval, and atomic serving-pointer
-  application are covered by network-free tests.
+- Implementation evidence: Candidate isolation, digest-bound promotion approval, and atomic
+  serving-pointer application are covered by network-free tests. RT-4 additionally requires a
+  separate owner launch approval bound to the exact eligible monitor, graph/gold/config/environment,
+  and expected-champion hashes before training; verified tensor lineage requires exact typed
+  gold/array/dataset hashes. Its report performs no publication and remains explicitly
+  non-promotion-ready.
 - Revisit when: Several shadow retraining cycles and rollback drills demonstrate reliable triggers,
   bounded cost, reproducible gates, and safe failure handling.
 - History: Accepted on 2026-07-17; the implemented boundary has not been relaxed.

@@ -7,6 +7,11 @@ deprecation window.
 
 from marketreason.contracts.retraining import (
     AlertSeverity,
+    ChallengerEvaluationReport,
+    ChallengerLaunchApproval,
+    ChallengerRunInputs,
+    ChallengerRunReport,
+    ChallengerRunRequest,
     ChampionPrediction,
     ContractModel,
     DriftAlert,
@@ -19,6 +24,7 @@ from marketreason.contracts.retraining import (
     MetricLayer,
     MetricStatus,
     ModelAlias,
+    ModelBundleReference,
     MonitoringPolicy,
     MonitoringReport,
     MonitorMetric,
@@ -38,6 +44,11 @@ from marketreason.contracts.retraining import (
 
 __all__ = [
     "AlertSeverity",
+    "ChallengerEvaluationReport",
+    "ChallengerLaunchApproval",
+    "ChallengerRunInputs",
+    "ChallengerRunReport",
+    "ChallengerRunRequest",
     "ChampionPrediction",
     "ContractModel",
     "DriftAlert",
@@ -50,6 +61,7 @@ __all__ = [
     "MetricLayer",
     "MetricStatus",
     "ModelAlias",
+    "ModelBundleReference",
     "MonitorMetric",
     "MonitoringPolicy",
     "MonitoringReport",

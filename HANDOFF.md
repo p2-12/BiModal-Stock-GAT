@@ -1,14 +1,15 @@
 # Handoff
 
-Updated: 2026-07-30
-Current phase: Phase RT / RT-4 foundation; RT-3 complete
+Updated: 2026-07-31
+Current phase: Phase RT / RT-5 foundation; gold-to-tensor prerequisite complete
 Checkpoint branch: `codex/reframe-foundation-checkpoint`, based on `bc4a947` from `main`
 Recovery checkpoint: `91beccf` preserves the audited foundation before cleanup
 Governance and repository-hygiene checkpoint: `7feb8d2`
 Implementation checkpoints: `db4c184` (MarketReason identity), `a11826b` (first package slice),
 `dd4190f` (causal XNYS labels), `7caf67f` (EOD completeness watermarks), and `4cd2019`
-(point-in-time EOD gold dataset). The RT-3/configuration continuation after `4cd2019` remains
-uncommitted and unpushed.
+(point-in-time EOD gold dataset), and `5642595` (configuration gates, provider readiness, and RT-3
+monitoring). The RT-4 and gold-to-tensor continuation after `5642595` remains uncommitted and
+unpushed.
 
 ## Mission and accepted boundary
 
@@ -116,8 +117,8 @@ under D-020.
 - D-023 enables editable installation through `uv_build`. Packaged modules contain no `src.*`
   imports; graph monitoring uses a package-owned array protocol, feature-name contract, and NumPy
   top-k edge calculation.
-- `uv build --no-sources` produced a package-only wheel and sdist. A temporary clean Python 3.12
-  environment installed the wheel outside the repository and imported all 15 submodules.
+- `uv build --no-sources` produces a package-only wheel and sdist. The latest temporary clean
+  Python 3.12 verification imports every packaged submodule outside the repository.
 
 ### RT-0 and publication safety
 
@@ -213,26 +214,68 @@ under D-020.
   report and elapsed-horizon-block requirements. Candidates are always marked unapproved; fixture
   calibration is implementation evidence, not a production threshold claim.
 
+### RT-4 owner-gated challenger composition
+
+- `ChallengerLaunchApproval`, `ChallengerRunInputs`, `ChallengerRunRequest`,
+  `ChallengerEvaluationReport`, `ModelBundleReference`, and `ChallengerRunReport` are strict,
+  package-owned contracts. Approval must come from `project-owner` and bind the exact eligible
+  monitor decision, graph dataset, dataset manifest, gold snapshot, config, and expected champion
+  hashes.
+- `src.pipeline.challenger inspect` reports exact approval bindings without spending training
+  resources. Both inspection and execution require a clean committed worktree.
+- `src.pipeline.challenger run` derives one content-addressed run directory, persists `request.json`,
+  invokes existing training only into its isolated candidate directory, evaluates candidate and
+  optional champion bundles on the same frozen holdout, and writes hash-backed evaluation/report
+  evidence. It never calls promotion or changes a serving pointer/alias.
+- Training rechecks graph/dataset/monitor/gold/config/lock/code/seed/horizon/embargo bindings before
+  compute. Frozen split evaluation rejects overlap, insufficient embargo, label spillover,
+  mismatched test indices, changed datasets, and non-finite metrics.
+- A repeated complete run returns the same report without retraining. Partial output and mutated
+  request, evaluation, or bundle evidence are rejected for manual inspection.
+- The report always says `promotion_ready=false` and requires separate owner promotion approval.
+  Legacy graph tensors lack verified gold derivation; RT-4 embeds that fact, and `promote inspect`
+  prohibits promotion of such a challenger.
+
+### Gold-derived mask-aware graph tensors
+
+- `marketreason.data.graph_tensors` owns the `GraphArrays` contract, deterministic pickle-free NPZ
+  serialization, causal feature construction, exact XNYS labels, and a stable build identity.
+- `GraphTensorManifest` binds the gold manifest/observation hashes, feature schema, parameters,
+  stable listing IDs, mask semantics, code commit, environment lock, and exact array/PyTorch-cache
+  hashes. `src.pipeline.build_graph_tensors` is the thin model-side composition CLI.
+- Nodes use stable `listing_id`, preserving symbol changes and non-overlapping ticker reuse. IPO,
+  delisting, missing-bar, and unavailable-label structure remains explicit in `price_mask`,
+  `node_mask`, and `label_mask`; numeric zero is only a masked cache placeholder.
+- The no-imputation feature window includes the snapshot session. Scaling ignores missing values and
+  re-zeroes them after normalization; graph edges exclude incomplete return windows; training loss,
+  calibration, tabular baselines, monitoring drift, and evaluation exclude invalid targets/features.
+- D-017 remains enforced: the materialized text dimension is empty, runtime datasets allocate only
+  the configured zero text tensor, and every text mask is false.
+- RT-4 now rejects any claimed verified lineage unless the typed manifest's gold, arrays, and
+  dataset paths and hashes match exactly. Independently built legacy arrays remain valid only for
+  non-promotable research.
+
 ## Verification evidence
 
-The configuration/provider/RT-3 continuation was verified on 2026-07-30 from the repository root:
+The configuration/provider/RT-3 checkpoint, RT-4 offline continuation, and gold-to-tensor bridge
+were verified on 2026-07-31 from the repository root:
 
 ```text
 UV_CACHE_DIR=.uv-cache uv sync --all-extras --locked
                                                 229 packages resolved; 205 checked
 all provider/SEC/Postgres/Obsidian vars unset
-UV_CACHE_DIR=.uv-cache uv run pytest -q          75 passed, 6 known upstream warnings
+UV_CACHE_DIR=.uv-cache uv run pytest -q          82 passed, 6 known upstream warnings
 UV_CACHE_DIR=.uv-cache uv run black --check
-  src app tests scripts .agents/.../scripts      101 files unchanged
+  src app tests scripts .agents/.../scripts      107 files unchanged
 UV_CACHE_DIR=.uv-cache uv run ruff check
   src app tests scripts .agents/.../scripts      passed
 UV_CACHE_DIR=.uv-cache uv run mypy
-  src app scripts .agents/.../scripts            82 source files, no issues
+  src app scripts .agents/.../scripts            86 source files, no issues
 UV_CACHE_DIR=.uv-cache uv lock --check           229 packages resolved, lock current
 UV_CACHE_DIR=.uv-cache uv build --no-sources     package-only wheel and sdist built
-temporary external Python 3.12 wheel install    21 package modules imported outside repo
+temporary external Python 3.12 wheel install    22 package modules imported outside repo
 config doctor offline / missing bakeoff         ready=true / ready=false, no values exposed
-provider bakeoff + all new CLI --help smokes    passed without provider HTTP
+provider fixtures + challenger/evaluate help    passed without provider HTTP or cache writes
 FastAPI TestClient health/monitor/sources       200/200/200
 uv run .../check_context.py --root .             24/24 detailed decisions; passed with
                                                 15 transparent reconstruction warnings
@@ -253,20 +296,20 @@ provider build, container build, remote CI, or provider terms/rights review was 
 
 ## Exact next implementation sequence
 
-1. Compose RT-4 build -> train -> evaluate -> report for an isolated challenger. Consume the
-   immutable gold, prediction, outcome, and monitoring manifests; owner action must
-   remain the launch boundary.
-2. Continue offline until a live provider scorecard is deliberately scheduled. At that checkpoint,
+1. Implement RT-5 multi-metric/non-inferiority gate reports, including identical candidate/champion
+   folds, calibration, segments, baselines, multiple seeds where material, research utility,
+   artifact/API smoke evidence, and explicit inconclusive outcomes.
+2. Replace deprecated MLflow stages with `champion`, `challenger`, and `rollback` aliases; add an
+   atomic alias/pointer transaction and tested rollback without weakening either D-020 owner gate.
+3. Continue offline until a live provider scorecard is deliberately scheduled. At that checkpoint,
    request `ALPHA_VANTAGE_API_KEY` (secret) and `SEC_USER_AGENT` (contact identity);
    `STOOQ_API_KEY` remains optional unless Stooq rejects anonymous access. Store them in ignored
    `.env.local`, run the matching doctor checks, and make only bounded price/SEC sample requests.
-3. Score the live samples, review terms/rights, record a provider recommendation, and request the
+4. Score the live samples, review terms/rights, record a provider recommendation, and request the
    D-012 owner source decision before a full historical build, durable source selection, or paid
    tier. Do not enable news while D-017 is open.
-4. Calibrate real monitoring thresholds only after an approved provider produces sufficient stable
+5. Calibrate real monitoring thresholds only after an approved provider produces sufficient stable
    historical windows and elapsed matured-label blocks.
-5. Replace the prototype `retrain.py` stage logic with MLflow `champion`/`challenger`/`rollback`
-   aliases, data-driven gates, smoke tests, and rollback before any production claim.
 6. Continue Phase 1 under `src/marketreason/` in small compatibility-preserving slices; keep the
    current `src.*` entrypoints working until import/contract tests prove each move.
 7. Ask for D-017 only when paid/news storage, display, redistribution, or training would enter scope.
@@ -280,24 +323,28 @@ provider build, container build, remote CI, or provider terms/rights review was 
   `src/domain`, and `src/interfaces` stubs, provider/data changes, and other untracked work unless
   provenance is established. Do not use reset/checkout as cleanup.
 - `requirements.txt` is now a labeled legacy list; `pyproject.toml` plus `uv.lock` are authoritative.
-- Existing graph artifacts remain NPZ/PyTorch caches, not canonical data. The gold observation
-  snapshot is not yet the feature/tensor materialization used by training.
-- The legacy graph arrays remain a dense intersection across tickers and do not yet carry explicit
-  observation masks. The canonical gold table preserves dynamic active/delisted missingness, but
-  the legacy tensor builder has not adopted those masks.
+- Graph NPZ/PyTorch files remain derived caches, not canonical data; their typed manifest and gold
+  source are authoritative. Legacy independently built arrays still lack masks/lineage and remain
+  non-promotable.
+- The implemented graph cache keeps a fixed union of listing nodes for the bounded acceptance slice.
+  A full U.S. historical universe would make dense `[T,S,L,F]` materialization impractical; measure
+  and implement partitioned or sparse/dynamic-node storage before claiming full-market scale.
 - Security-master correctness is proven against network-free fixtures, not a selected full U.S.
   provider history. Do not claim full-market coverage before the approved bakeoff.
 - Prediction/outcome/segment/operations monitoring is implemented against deterministic fixtures,
   not a full approved historical corpus. Threshold outputs remain candidate evidence and are not
   production-calibrated policy.
 - Prediction persistence is a typed CLI/API boundary; the existing champion EOD path does not yet
-  orchestrate it automatically. That composition belongs to RT-4/RT-6.
+  orchestrate it automatically. That scheduling composition belongs to RT-6.
 - The provider HTTP policy is used by explicit live fixture refresh. Some retained legacy provider
   classes still use `requests`; do not treat them as approved live orchestration or as automatic
   fallback.
 - The offline bakeoff does not establish full-market coverage, commercial terms, or a winning
   provider. No provider purchase or durable selection is authorized.
 - `retrain.py` still uses deprecated MLflow stages and one validation loss; do not use it to promote.
+- RT-4 evaluates one configured seed on one frozen temporal holdout and records this limitation.
+  Multi-fold walk-forward retraining, multiple seeds, practical-delta/non-inferiority gates,
+  research-utility simulation, and API smoke evidence remain RT-5 work.
 - The approval JSON is integrity-bound but not authenticated or signed. Keep the UI read-only and
   require a candidate-specific owner decision.
 - The single-ticker `predict` path still presents a historical label, not inference. The API name is

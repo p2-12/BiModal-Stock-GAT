@@ -1,7 +1,7 @@
 # EOD Monitoring and Retraining Control Loop
 
 Last researched: 2026-07-17
-Status: RT-0 through RT-3 implemented at the offline foundation level
+Status: RT-0 through RT-4 implemented at the offline foundation level
 
 Implementation update, 2026-07-17: RT-0 and RT-1 are complete at the foundation level. The Python
 3.12 uv lock passes 27 tests, formatting, lint, and typing. Training rejects direct publication; the
@@ -34,6 +34,24 @@ The persisted monitor now reports prediction drift, coverage, realized direction
 segments, and operational integrity. Historical stable reports can produce an explicitly unapproved
 threshold candidate; fixture evidence does not establish production-calibrated thresholds.
 
+RT-4 update, 2026-07-30: an eligible monitor can enter isolated challenger composition only through
+a candidate-specific owner launch approval bound to the exact monitor decision, graph/gold/config/
+environment hashes, and expected champion digest. The content-derived run validates immutable
+inputs, trains into its own directory, evaluates candidate and optional champion bundles on the same
+frozen purged holdout, and persists hash-backed request/evaluation/report evidence without
+publication. Complete reruns are idempotent; partial or mutated evidence is rejected. The current
+legacy graph tensor lacks verified derivation from the gold table, so the run records that limitation
+and promotion inspection rejects the bundle. Multi-fold/multi-seed evaluation, multi-metric gates,
+aliases, and rollback remain RT-5 work.
+
+Gold-tensor update, 2026-07-31: a package-owned materializer now derives deterministic graph arrays
+from the exact hash-verified gold observation Parquet. Stable `listing_id` nodes preserve ticker
+reuse and symbol changes; feature, active-node, and exact-label masks retain IPO/delist/missing-bar
+structure without market-value imputation. The model-side cache keeps news empty under D-017.
+Scaling, graph construction, target loss, calibration, baselines, monitoring, and evaluation honor
+the masks. RT-4 accepts the lineage claim only when the typed dataset manifest's gold and output
+hashes match the supplied artifacts.
+
 ## Owner-approved scope
 
 - First-market scope: U.S. equities only.
@@ -47,8 +65,8 @@ network-free retraining foundation built from versioned fixtures.
 ## Current repository behavior
 
 The repository has dataset-building, training, evaluation, MLflow, model-bundle, API, UI, and the
-offline monitoring half of the retraining control loop. Challenger composition and registry
-transactions remain incomplete:
+offline monitoring and owner-gated challenger-composition portions of the retraining control loop.
+Promotion gates and registry transactions remain incomplete:
 
 1. `retrain.py` requires an already-trained candidate; it does not ingest, validate, train, or run
    walk-forward evaluation.
@@ -69,10 +87,16 @@ transactions remain incomplete:
    open.
 8. Threshold-calibration logic is fixture-tested but deliberately cannot approve policy. Real
    calibration awaits sufficient history from an owner-approved provider.
+9. `src.pipeline.challenger` validates exact launch evidence, requires a clean commit and owner
+   approval, trains in an isolated content-derived directory, evaluates frozen splits, and writes an
+   immutable non-publishing report. The new `src.pipeline.build_graph_tensors` output can satisfy
+   its gold-lineage prerequisite; legacy independent tensors cannot.
 
 Relevant code: `src/marketreason/contracts/retraining.py`,
-`src/marketreason/retraining/monitor.py`, `src/pipeline/retrain.py`, `src/pipeline/train.py`,
-`src/pipeline/evaluate.py`, `tests/test_data_quality.py`, and `app/backend/service.py`.
+`src/marketreason/data/graph_tensors.py`, `src/marketreason/retraining/monitor.py`,
+`src/pipeline/build_graph_tensors.py`, `src/pipeline/retrain.py`, `src/pipeline/train.py`,
+`src/pipeline/evaluate.py`, `tests/test_graph_tensors.py`, `tests/test_data_quality.py`, and
+`app/backend/service.py`.
 
 Source: [MLflow model registry workflow](https://mlflow.org/docs/latest/ml/model-registry/workflow).
 
@@ -261,7 +285,10 @@ Until authentication exists, promotion remains a CLI/manual registry action and 
 4. **RT-3 Real monitoring (complete at the offline foundation level):** replace synthetic output
    and mean-only helpers with persisted manifest-backed metrics. Production threshold calibration
    remains evidence-gated.
-5. **RT-4 Challenger:** compose build -> train -> evaluate -> report without publishing candidates.
+5. **RT-4 Challenger (complete at the offline foundation level):** compose validated immutable
+   inputs -> owner-gated isolated training -> frozen-holdout evaluation -> hash-backed report without
+   publishing candidates. The gold-derived tensor prerequisite is implemented; RT-5 gates remain
+   required for promotable evidence.
 6. **RT-5 Promotion:** use aliases/tags, multi-gate comparison, owner approval, atomic publish,
    smoke test, and rollback.
 7. **RT-6 Orchestration:** schedule only after RT-1 through RT-5 are deterministic.

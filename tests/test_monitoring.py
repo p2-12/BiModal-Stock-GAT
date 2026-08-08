@@ -123,6 +123,32 @@ def test_corrupt_current_data_is_quarantined_not_retrained():
     assert report.decision.allowed_next_action == "repair_or_backfill_data"
 
 
+def test_declared_missing_features_are_excluded_from_drift_and_integrity():
+    arrays = _arrays()
+    price = arrays.price.copy()
+    price_mask = np.ones_like(price, dtype=bool)
+    price[-10:, 0, -1, :] = np.nan
+    price_mask[-10:, 0, -1, :] = False
+    masked = GraphArrays(
+        price=price,
+        text=arrays.text,
+        text_mask=arrays.text_mask,
+        future_ret=arrays.future_ret,
+        dates=arrays.dates,
+        tickers=arrays.tickers,
+        price_mask=price_mask,
+        node_mask=np.ones(price.shape[:2], dtype=bool),
+        label_mask=np.ones(price.shape[:2], dtype=bool),
+    )
+
+    report = _report(masked)
+    finite_metric = next(metric for metric in report.metrics if metric.name == "data.finite_ratio")
+
+    assert finite_metric.value == 1.0
+    assert finite_metric.status is MetricStatus.PASS
+    assert report.decision.new_state is not RetrainState.QUARANTINED
+
+
 def test_legacy_graph_only_monitor_cannot_create_eligibility():
     first = _report(_arrays(shift_current=True), verified=False)
     second = _report(_arrays(shift_current=True), previous=first, verified=False)

@@ -419,6 +419,210 @@ class ThresholdCalibrationReport(ContractModel):
     owner_approval_required: Literal[True] = True
 
 
+class ModelBundleReference(ContractModel):
+    bundle_dir: str = Field(min_length=1)
+    bundle_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    file_sha256: dict[str, str] = Field(min_length=1)
+
+    @field_validator("file_sha256")
+    @classmethod
+    def validate_file_hashes(cls, value: dict[str, str]) -> dict[str, str]:
+        invalid = [
+            name
+            for name, digest in value.items()
+            if not name
+            or len(digest) != 64
+            or any(char not in "0123456789abcdef" for char in digest)
+        ]
+        if invalid:
+            raise ValueError(f"bundle file hashes are invalid: {sorted(invalid)}")
+        return value
+
+
+class ChallengerLaunchApproval(ContractModel):
+    schema_version: Literal[1] = 1
+    decision_id: str = Field(min_length=1)
+    approved_by: Literal["project-owner"]
+    approved_at_utc: AwareDatetime
+    owner_approved: Literal[True]
+    monitoring_report_id: str = Field(min_length=1)
+    monitoring_decision_id: str = Field(min_length=1)
+    monitoring_report_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    training_dataset_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    dataset_manifest_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    gold_snapshot_id: str = Field(min_length=1)
+    gold_manifest_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    config_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    expected_champion_bundle_sha256: str | None = Field(
+        default=None,
+        pattern=r"^[a-f0-9]{64}$",
+    )
+
+
+class ChallengerRunInputs(ContractModel):
+    graph_dataset_path: str = Field(min_length=1)
+    graph_dataset_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    graph_arrays_path: str = Field(min_length=1)
+    graph_arrays_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    dataset_manifest_path: str = Field(min_length=1)
+    dataset_manifest_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    dataset_version: str = Field(min_length=1)
+    feature_schema_version: str = Field(min_length=1)
+    label_rule: str = Field(min_length=1)
+    label_horizon_calendar_days: int = Field(ge=1)
+    embargo_calendar_days: int = Field(ge=1)
+    gold_snapshot: GoldSnapshotReference
+    monitoring_report_path: str = Field(min_length=1)
+    monitoring_report_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    monitoring_report_id: str = Field(min_length=1)
+    monitoring_decision_id: str = Field(min_length=1)
+    config_dir: str = Field(min_length=1)
+    config_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    environment_lock_path: str = Field(min_length=1)
+    environment_lock_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    code_commit: str = Field(pattern=r"^[a-f0-9]{40}$")
+    seed: int
+    gold_to_tensor_lineage_verified: bool
+
+    @model_validator(mode="after")
+    def validate_causal_frame(self) -> "ChallengerRunInputs":
+        if self.embargo_calendar_days < self.label_horizon_calendar_days:
+            raise ValueError("embargo must cover the complete label horizon")
+        if self.gold_snapshot.dataset_version != self.dataset_version:
+            raise ValueError("gold and graph dataset versions must match")
+        if (
+            self.gold_snapshot.completeness.label_horizon_calendar_days
+            != self.label_horizon_calendar_days
+        ):
+            raise ValueError("gold and training label horizons must match")
+        return self
+
+
+class ChallengerRunRequest(ContractModel):
+    schema_version: Literal[1] = 1
+    run_id: str = Field(min_length=1)
+    launch_approval: ChallengerLaunchApproval
+    inputs: ChallengerRunInputs
+    candidate_output_dir: str = Field(min_length=1)
+    expected_champion_bundle_sha256: str | None = Field(
+        default=None,
+        pattern=r"^[a-f0-9]{64}$",
+    )
+
+    @model_validator(mode="after")
+    def validate_approval_binding(self) -> "ChallengerRunRequest":
+        approval = self.launch_approval
+        inputs = self.inputs
+        bindings = {
+            "monitoring_report_id": (
+                approval.monitoring_report_id,
+                inputs.monitoring_report_id,
+            ),
+            "monitoring_decision_id": (
+                approval.monitoring_decision_id,
+                inputs.monitoring_decision_id,
+            ),
+            "monitoring_report_sha256": (
+                approval.monitoring_report_sha256,
+                inputs.monitoring_report_sha256,
+            ),
+            "training_dataset_sha256": (
+                approval.training_dataset_sha256,
+                inputs.graph_dataset_sha256,
+            ),
+            "dataset_manifest_sha256": (
+                approval.dataset_manifest_sha256,
+                inputs.dataset_manifest_sha256,
+            ),
+            "gold_snapshot_id": (
+                approval.gold_snapshot_id,
+                inputs.gold_snapshot.snapshot_id,
+            ),
+            "gold_manifest_sha256": (
+                approval.gold_manifest_sha256,
+                inputs.gold_snapshot.manifest_sha256,
+            ),
+            "config_sha256": (approval.config_sha256, inputs.config_sha256),
+            "expected_champion_bundle_sha256": (
+                approval.expected_champion_bundle_sha256,
+                self.expected_champion_bundle_sha256,
+            ),
+        }
+        mismatched = [name for name, (approved, actual) in bindings.items() if approved != actual]
+        if mismatched:
+            raise ValueError(f"challenger launch approval bindings differ: {sorted(mismatched)}")
+        return self
+
+
+class ChallengerEvaluationReport(ContractModel):
+    schema_version: Literal[1] = 1
+    evaluation_id: str = Field(min_length=1)
+    subject: Literal["candidate", "champion"]
+    generated_at_utc: AwareDatetime
+    bundle: ModelBundleReference
+    graph_dataset_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    dataset_version: str = Field(min_length=1)
+    test_window: TimeWindow
+    test_snapshot_count: int = Field(ge=1)
+    test_node_observations: int = Field(ge=1)
+    label_horizon_calendar_days: int = Field(ge=1)
+    embargo_calendar_days: int = Field(ge=1)
+    split_validation_passed: bool
+    metrics: dict[str, float] = Field(min_length=1)
+    baseline_metrics: dict[str, float] = Field(default_factory=dict)
+    validation_messages: list[str]
+
+    @field_validator("metrics", "baseline_metrics")
+    @classmethod
+    def validate_finite_metrics(cls, value: dict[str, float]) -> dict[str, float]:
+        invalid = [name for name, metric in value.items() if not math.isfinite(metric)]
+        if invalid:
+            raise ValueError(f"evaluation metrics are non-finite: {sorted(invalid)}")
+        return value
+
+    @model_validator(mode="after")
+    def validate_embargo(self) -> "ChallengerEvaluationReport":
+        if self.embargo_calendar_days < self.label_horizon_calendar_days:
+            raise ValueError("evaluation embargo must cover the complete label horizon")
+        return self
+
+
+class ChallengerRunReport(ContractModel):
+    schema_version: Literal[1] = 1
+    run_id: str = Field(min_length=1)
+    launch_decision_id: str = Field(min_length=1)
+    completed_at_utc: AwareDatetime
+    status: Literal["completed"] = "completed"
+    request_path: str = Field(min_length=1)
+    request_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    candidate_bundle: ModelBundleReference
+    candidate_evaluation: ChallengerEvaluationReport
+    candidate_evaluation_path: str = Field(min_length=1)
+    candidate_evaluation_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    champion_evaluation: ChallengerEvaluationReport | None = None
+    champion_evaluation_path: str | None = None
+    champion_evaluation_sha256: str | None = Field(
+        default=None,
+        pattern=r"^[a-f0-9]{64}$",
+    )
+    gold_to_tensor_lineage_verified: bool
+    publication_performed: Literal[False] = False
+    promotion_ready: Literal[False] = False
+    owner_promotion_approval_required: Literal[True] = True
+    limitations: list[str] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_champion_evaluation_reference(self) -> "ChallengerRunReport":
+        fields = (
+            self.champion_evaluation,
+            self.champion_evaluation_path,
+            self.champion_evaluation_sha256,
+        )
+        if any(value is None for value in fields) and any(value is not None for value in fields):
+            raise ValueError("champion evaluation, path, and digest must be supplied together")
+        return self
+
+
 class MetricGate(ContractModel):
     gate_id: str = Field(min_length=1)
     metric_name: str = Field(min_length=1)

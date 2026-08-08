@@ -1,6 +1,7 @@
 """Typed monitoring, retraining, and promotion control-plane primitives."""
 
 from .contracts import (
+    ChallengerRunReport,
     DriftAlert,
     MetricGate,
     MonitoringPolicy,
@@ -11,6 +12,7 @@ from .contracts import (
 )
 
 __all__ = [
+    "ChallengerRunReport",
     "DriftAlert",
     "MetricGate",
     "MonitorMetric",

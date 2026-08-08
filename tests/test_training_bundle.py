@@ -7,6 +7,7 @@ import torch
 
 from src.data.graph_dataset import GraphArrays, GraphSnapshotDataset
 from src.data.price_features import FEATURE_COLS
+from src.pipeline.evaluate import evaluate_local_bundle
 from src.pipeline.train import main as train_main
 
 
@@ -74,8 +75,14 @@ def _write_config(config_dir, tracking_db):
 
 def test_training_pipeline_saves_complete_local_bundle(tmp_path, monkeypatch):
     rng = np.random.default_rng(123)
+    price = rng.normal(size=(80, 3, 60, len(FEATURE_COLS))).astype(np.float32)
+    price_mask = np.ones_like(price, dtype=bool)
+    price_mask[:, 2, :5, :] = False
+    price[~price_mask] = 0.0
+    label_mask = np.ones((80, 3), dtype=bool)
+    label_mask[::2, 2] = False
     arrays = GraphArrays(
-        price=rng.normal(size=(80, 3, 60, len(FEATURE_COLS))).astype(np.float32),
+        price=price,
         text=np.zeros((80, 3, 768), dtype=np.float32),
         text_mask=np.zeros((80, 3), dtype=bool),
         future_ret=rng.normal(scale=0.03, size=(80, 3)).astype(np.float32),
@@ -84,6 +91,10 @@ def test_training_pipeline_saves_complete_local_bundle(tmp_path, monkeypatch):
         label_dates=pd.date_range("2025-02-01", periods=80, freq="5D")
         .strftime("%Y-%m-%d")
         .tolist(),
+        price_mask=price_mask,
+        node_mask=np.ones((80, 3), dtype=bool),
+        label_mask=label_mask,
+        listing_ids=["listing:aapl", "listing:msft", "listing:nvda"],
     )
     config_dir = tmp_path / "configs"
     dataset_path = tmp_path / "graph_dataset.pt"
@@ -119,6 +130,26 @@ def test_training_pipeline_saves_complete_local_bundle(tmp_path, monkeypatch):
     ]
     for name in required:
         assert (output_dir / name).exists()
+
+    evaluation = evaluate_local_bundle(
+        config_dir=config_dir,
+        dataset_path=dataset_path,
+        bundle_dir=output_dir,
+        subject="candidate",
+        output_path=tmp_path / "candidate-evaluation.json",
+    )
+    assert evaluation.split_validation_passed is True
+    assert evaluation.test_snapshot_count > 0
+    assert evaluation.test_node_observations > 0
+    assert 0.0 < evaluation.metrics["coverage"] < 1.0
+    assert {
+        "direction_accuracy",
+        "macro_f1",
+        "multiclass_log_loss",
+        "calibration_error",
+        "return_mae",
+        "return_rmse",
+    }.issubset(evaluation.metrics)
 
 
 def test_training_pipeline_rejects_direct_publication(monkeypatch, capsys):

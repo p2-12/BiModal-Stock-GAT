@@ -31,6 +31,17 @@ class ArtifactManifest:
     git_commit: str | None = None
     dataset_shape: dict[str, Any] = field(default_factory=dict)
     ticker_universe: list[str] = field(default_factory=list)
+    listing_universe: list[str] = field(default_factory=list)
+    challenger_run_id: str | None = None
+    gold_snapshot_id: str | None = None
+    gold_manifest_sha256: str | None = None
+    monitoring_report_id: str | None = None
+    monitoring_decision_id: str | None = None
+    training_dataset_sha256: str | None = None
+    dataset_manifest_sha256: str | None = None
+    config_sha256: str | None = None
+    environment_lock_sha256: str | None = None
+    gold_to_tensor_lineage_verified: bool | None = None
     generated_at_utc: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
     def to_dict(self) -> dict[str, Any]:
@@ -67,6 +78,17 @@ class ArtifactManifest:
             git_commit=payload.get("git_commit"),
             dataset_shape=dict(payload.get("dataset_shape", {})),
             ticker_universe=list(payload.get("ticker_universe", [])),
+            listing_universe=list(payload.get("listing_universe", [])),
+            challenger_run_id=payload.get("challenger_run_id"),
+            gold_snapshot_id=payload.get("gold_snapshot_id"),
+            gold_manifest_sha256=payload.get("gold_manifest_sha256"),
+            monitoring_report_id=payload.get("monitoring_report_id"),
+            monitoring_decision_id=payload.get("monitoring_decision_id"),
+            training_dataset_sha256=payload.get("training_dataset_sha256"),
+            dataset_manifest_sha256=payload.get("dataset_manifest_sha256"),
+            config_sha256=payload.get("config_sha256"),
+            environment_lock_sha256=payload.get("environment_lock_sha256"),
+            gold_to_tensor_lineage_verified=payload.get("gold_to_tensor_lineage_verified"),
             generated_at_utc=payload.get(
                 "generated_at_utc", datetime.now(timezone.utc).isoformat()
             ),

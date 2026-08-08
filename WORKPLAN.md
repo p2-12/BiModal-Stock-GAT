@@ -1,6 +1,6 @@
 # Repository Reframe Work Plan
 
-Last updated: 2026-07-30
+Last updated: 2026-07-31
 
 ## Objective
 
@@ -16,8 +16,8 @@ compatibility-preserving module migration is active.
 
 ## Current checkpoint
 
-**Phase RT / RT-4 foundation — in progress; RT-3 complete.** RT-0 is reproducible in one Python 3.12
-uv-locked environment. RT-1 contracts
+**Phase RT / RT-5 foundation — in progress; the gold-to-tensor prerequisite is complete.** RT-0 is
+reproducible in one Python 3.12 uv-locked environment. RT-1 contracts
 are implemented for monitor metrics, alerts, eligibility decisions, gates, promotion reports, and
 aliases. A persisted network-free monitor now measures data integrity, KS feature drift, and graph
 turnover; canonical gold lineage is required before repeated breaches may create owner-review
@@ -28,6 +28,15 @@ coverage, realized-performance, segment, and operational metrics, and emits unap
 calibration candidates from stable history. D-024 keeps these flows network-free by default and
 requires typed capability checks plus explicit live intent before provider access. The offline
 free-source bakeoff harness is ready; live scoring and provider selection remain open under D-012.
+RT-4 now requires a candidate-specific owner launch approval bound to the eligible monitor,
+training/gold/config/lock hashes, and expected champion; writes an isolated content-addressed run;
+evaluates candidate and champion bundles on the same frozen purged holdout; and produces an
+immutable report without publication. A deterministic package-owned materializer now derives
+fixed-node graph tensors directly from a hash-verified gold observation table using stable
+`listing_id` identity and explicit feature, active-node, and exact-label masks. Scaling, graph
+construction, training loss, calibration, baselines, monitoring, and evaluation honor those masks.
+RT-4 accepts verified lineage only when the typed dataset manifest binds the exact gold, array, and
+PyTorch-cache hashes; legacy independently built tensors remain non-promotable.
 MarketReason is installable through `uv_build`, with canonical imports and tested legacy shims.
 D-017 remains open and gates news retention/display/training, not this price-only work.
 
@@ -149,9 +158,16 @@ UI, and exit-criteria design lives in `docs/knowledge/retraining-loop.md`.
 - [x] RT-3 calibration boundary: derive candidate thresholds only from integrity-verified,
   non-quarantined stable reports with enough elapsed horizon blocks; label them unapproved until
   full approved historical data and owner review are available.
-- [ ] RT-4: compose idempotent data -> train -> evaluate -> challenger-report execution without
+- [x] RT-4: compose idempotent data -> train -> evaluate -> challenger-report execution without
   allowing candidate training to publish into the champion location.
 - [x] RT-4 safety boundary: reject direct publication from `train`; candidate output is isolated.
+- [x] RT-4 evidence: require an exact owner launch approval; bind monitor, gold, graph, config,
+  environment, code, seed, and expected-champion identities; validate frozen embargo/label purges;
+  persist candidate/champion evaluation metrics and hashes; return an existing complete run
+  idempotently; reject mutated evidence and unverified gold-to-tensor promotion.
+- [x] RT-4 gold-tensor bridge: materialize deterministic mask-aware features, graph arrays, and a
+  PyTorch dataset cache from one immutable gold snapshot; preserve stable listing identity,
+  exact-session labels, explicit active/feature/label missingness, and exact output hashes.
 - [ ] RT-5: replace deprecated MLflow stages with `champion`, `challenger`, and `rollback` aliases;
   add configurable multi-metric/non-inferiority gates, owner approval, atomic publish, smoke tests,
   and rollback.
@@ -188,8 +204,12 @@ is atomic and owner-authorized; and the prior champion can be restored and smoke
   degraded results.
 - [x] Extend the implemented bronze/silver EOD foundation into versioned gold snapshots and
   security-master/provider-mapping tables; keep Arrow/Parquet, DuckDB, Pandera, and manifests.
-- [ ] Replace generic business-day and backward-fill assumptions with exchange calendars, explicit
-  missingness masks, causal imputation policies, and tests for active/delisted universe behavior.
+- [x] Materialize graph features/tensors from the immutable gold observation table with explicit
+  observation masks and hash lineage; only this manifest-backed path may assert verified RT-4
+  gold-to-tensor lineage.
+- [x] Replace generic business-day and backward-fill assumptions on the canonical path with XNYS
+  sessions, explicit missingness masks, a no-future-imputation policy, and active/delisted fixture
+  coverage. Retained legacy builders remain compatibility-only.
 - [ ] Add shared HTTPX/Tenacity provider clients with timeouts, rate limits, idempotency, bounded
   retries, circuit breakers, and response observability.
 - [ ] Add Dagster only after the first stable price/SEC slice; benchmark Polars only on measured

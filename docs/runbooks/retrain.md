@@ -1,8 +1,10 @@
 # Retrain Runbook
 
 Status: the D-020 publication boundary and persisted data/feature/graph/prediction/performance/
-operations monitoring foundation are implemented. Challenger execution, multi-metric challenger
-evaluation, MLflow alias transactions, and rollback automation are not yet implemented.
+operations monitoring foundation are implemented. Owner-gated isolated challenger composition is
+implemented at the RT-4 offline-foundation level. Gold-derived mask-aware graph tensors are
+implemented; multi-metric promotion gates, MLflow alias transactions, and rollback automation are
+not yet implemented.
 
 See `docs/knowledge/retraining-loop.md` for the approved U.S. EOD design, metric layers, state
 machine, validation gates, and Phase RT exit criteria.
@@ -72,6 +74,59 @@ and registry-alias transaction remain RT-5 work.
 Provider credentials are not required for any procedure above when manifests and fixtures already
 exist locally. See `docs/runbooks/configuration.md` before deliberately refreshing live price/SEC
 samples; news remains blocked by D-017.
+
+## Implemented gold-to-tensor procedure
+
+1. Select a validated immutable gold snapshot whose `dataset_version` currently matches
+   `configs/data.yaml`, and identify the stable market-proxy `listing_id` rather than relying on its
+   current ticker.
+2. Commit the exact code/configuration state. Verified tensor materialization refuses a dirty
+   worktree.
+3. Run `uv run python -m src.pipeline.build_graph_tensors --gold-manifest <manifest.json>
+   --market-proxy-listing-id <listing-id> --config-dir configs --environment-lock uv.lock
+   --output-root artifacts/datasets`.
+4. Review `dataset_manifest.json`. It binds the gold manifest and observation hashes, feature
+   schema, XNYS/exact-label rules, lookback/graph parameters, stable listing IDs, code commit,
+   environment lock, array/dataset hashes, and mask semantics.
+5. Missing engineered features, inactive listings, and unavailable exact-session labels remain in
+   explicit `price_mask`, `node_mask`, and `label_mask` arrays. Numeric zeros are storage
+   placeholders only; do not consume them without their masks.
+6. Repeating the same complete build is idempotent. Partial output, changed deterministic arrays,
+   and mismatched hashes require inspection rather than overwrite.
+7. Supply the versioned arrays, PyTorch dataset, and manifest to monitoring and RT-4 inspection.
+   Legacy independent graph artifacts remain unverified.
+
+No API key, provider call, news right, or owner challenger approval is required to create this
+offline derived artifact.
+
+## Implemented RT-4 challenger procedure
+
+1. Commit the exact code/configuration state. The RT-4 CLI refuses a dirty worktree.
+2. Confirm the persisted monitor is `eligible`, has verified complete gold lineage, requests owner
+   review, and is not quarantined. Drift itself still does not authorize training.
+3. Run `uv run python -m src.pipeline.challenger inspect` with the monitor, gold, graph arrays,
+   training dataset, dataset manifest, config directory, environment lock, and current champion
+   pointer. Preserve the printed hashes.
+4. Present those inputs and the expected resource cost to the owner. Only the owner creates the
+   typed launch approval; it must bind the monitor/report decision, graph dataset, dataset manifest,
+   gold manifest, config, and expected champion digests exactly.
+5. Run the same evidence arguments with `src.pipeline.challenger run --launch-approval <file>
+   --output-root artifacts`. The content-derived directory is unique to those immutable inputs.
+6. Training revalidates the dataset, graph arrays, manifest, monitor eligibility, gold reference,
+   config, environment lock, code commit, seed, horizon, and embargo before spending compute.
+7. Candidate and optional champion bundles are evaluated on the same frozen untouched temporal
+   holdout. Split checks require disjoint indices, a full 30-calendar-day embargo, and label dates
+   that do not overlap the next feature window.
+8. Review `request.json`, `candidate_evaluation.json`, optional `champion_evaluation.json`, and
+   `report.json`. The report always says `promotion_ready=false`, requires separate owner promotion
+   approval, and records that no publication occurred.
+9. Repeating a complete run returns the existing report. A partial run or changed request,
+   evaluation, or bundle requires inspection rather than overwrite/retry.
+
+Only the typed output from the implemented gold-to-tensor procedure may set
+`gold_to_tensor_lineage_verified=true`. RT-4 validates its exact gold, array, dataset, and manifest
+hashes. Legacy dense tensors may still support an owner-approved research run, but their bundles
+remain unverified and `promote inspect` rejects them.
 
 ## Current manual baseline procedure
 

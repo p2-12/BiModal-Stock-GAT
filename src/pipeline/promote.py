@@ -168,7 +168,11 @@ class BundlePointer:
         return bundle_dir.resolve()
 
 
-def inspect_bundle(candidate_dir: str | Path) -> BundleDescriptor:
+def inspect_bundle(
+    candidate_dir: str | Path,
+    *,
+    require_promotable: bool = True,
+) -> BundleDescriptor:
     candidate_dir = Path(candidate_dir).resolve()
     if not candidate_dir.is_dir():
         raise PromotionError(f"candidate bundle directory does not exist: {candidate_dir}")
@@ -188,6 +192,30 @@ def inspect_bundle(candidate_dir: str | Path) -> BundleDescriptor:
     missing_manifest = sorted(required_manifest_fields.difference(manifest_payload))
     if missing_manifest:
         raise PromotionError(f"artifact manifest is missing required fields: {missing_manifest}")
+    if manifest_payload.get("challenger_run_id") is not None:
+        challenger_fields = {
+            "gold_snapshot_id",
+            "gold_manifest_sha256",
+            "monitoring_report_id",
+            "monitoring_decision_id",
+            "training_dataset_sha256",
+            "dataset_manifest_sha256",
+            "config_sha256",
+            "environment_lock_sha256",
+            "gold_to_tensor_lineage_verified",
+        }
+        missing_challenger_fields = sorted(
+            name for name in challenger_fields if manifest_payload.get(name) is None
+        )
+        if missing_challenger_fields:
+            raise PromotionError(
+                "challenger artifact manifest is missing lineage fields: "
+                f"{missing_challenger_fields}"
+            )
+        if require_promotable and manifest_payload["gold_to_tensor_lineage_verified"] is not True:
+            raise PromotionError(
+                "challenger gold-to-tensor lineage is unverified; promotion is prohibited"
+            )
 
     file_sha256 = {name: _sha256(candidate_dir / name) for name in REQUIRED_BUNDLE_FILES}
     digest = hashlib.sha256()

@@ -33,6 +33,9 @@ def _copy_if_distinct(src: Path, dst: Path) -> None:
 def _shape_summary(arrays) -> dict[str, object]:
     return {
         "price": list(arrays.price.shape),
+        "price_mask": list(arrays.resolved_price_mask().shape),
+        "node_mask": list(arrays.resolved_node_mask().shape),
+        "label_mask": list(arrays.resolved_label_mask().shape),
         "text": list(arrays.text.shape),
         "text_mask": list(arrays.text_mask.shape),
         "future_ret": list(arrays.future_ret.shape),
@@ -116,6 +119,7 @@ def main() -> None:
         topk=cfg.data.topk,
         corr_window=cfg.data.corr_window,
         use_abs_corr=cfg.data.use_abs_corr,
+        text_dim=cfg.model.text_dim,
     )
     torch.save(dataset, output_dataset)
 
