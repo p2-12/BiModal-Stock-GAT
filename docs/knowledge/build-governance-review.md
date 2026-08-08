@@ -2,9 +2,13 @@
 
 Status: implemented review, 2026-07-30
 
+Follow-up, 2026-08-08: this note preserves the state observed during the original review. D-023 and
+D-024 were subsequently accepted and implemented; `DECISIONS.md`, `WORKPLAN.md`, `HANDOFF.md`, and
+`docs/implementation-history.md` are authoritative for current status.
+
 Decision impact: D-010 and D-011 implementation controls were strengthened; D-020 release
-traceability was clarified. D-017 and D-023 remain owner-input-needed. No product, provider,
-dependency, or model choice was approved by this review.
+traceability was clarified. At the time of the review, D-017 and D-023 were owner-input-needed. No
+product, provider, dependency, or model choice was approved by this review.
 
 ## Question and acceptance criterion
 
@@ -99,7 +103,8 @@ separate owner-controlled choice.
 
 ## Remaining limitations
 
-- D-017 still gates news rights/provider tier, and D-023 still gates the package build backend.
+- D-017 still gates news rights/provider tier. D-023 gated the package build backend at the time of
+  this review and was later accepted for `uv_build`; see the follow-up note above.
 - Exact owner wording for accepted D-001 through D-016 was not preserved. The reconstructed records
   are transparent evidence backfills, not replacement approvals.
 - The Obsidian vault is local and outside Git. The repository can detect and refresh a stale mirror,

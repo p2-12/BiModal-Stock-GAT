@@ -9,8 +9,8 @@ Implementation checkpoints: `db4c184` (MarketReason identity), `a11826b` (first 
 `dd4190f` (causal XNYS labels), `7caf67f` (EOD completeness watermarks), `4cd2019`
 (point-in-time EOD gold dataset), `5642595` (configuration gates, provider readiness, and RT-3
 monitoring), and `8b37c89` (owner-gated RT-4 challenger plus gold-derived tensors). The RT-5
-gate/publication foundation is included in the current checkpoint commit. The branch remains
-unpushed.
+gate/publication foundation is checkpointed at `1d5ad3a`. Commit `7f8ef52` adds the durable
+commit-to-milestone/decision ledger. The branch remains unpushed.
 
 ## Mission and accepted boundary
 
@@ -47,11 +47,14 @@ under D-020.
 ### Workspace and environment
 
 - Replaced the temporary planning label with the owner-authorized MarketReason identity and updated
-  project-facing metadata and the uv root-package lock entry. No source modules have moved yet.
+  project-facing metadata and the uv root-package lock entry. Canonical data, configuration, and
+  retraining modules have since moved under `src/marketreason/` behind tested compatibility shims.
 - Created and officially validated `.agents/skills/maintain-project-context`. Its read-only checker
-  reports 20 accepted summary decisions, one unresolved decision, and one superseded decision.
+  now reports 22 accepted summary decisions, one unresolved decision, one superseded decision, and
+  24/24 detailed records.
 - Audited the complete pre-existing dirty worktree, staged all 71 visible source/doc/config/test
-  paths, and created this owner-approved recoverable checkpoint on a dedicated branch. Generated
+  paths, and created the owner-approved recoverable checkpoint on a dedicated branch. All later
+  implementation work through RT-5 and the implementation-history ledger is committed. Generated
   artifacts, environments, and caches remain ignored.
 - Replaced the tool-only `pyproject.toml` with a Python 3.12 PEP 621 project and uv dependency
   groups: core, `model`, `web`, `agents`, `performance`, and `dev`.
@@ -89,6 +92,10 @@ under D-020.
   `.gitignore`.
 - Preserved ignored environments, caches, artifacts, MLflow state, the notebook, and ignored cache
   remnants under `src/adapters`, `src/domain`, and `src/interfaces`.
+- The 2026-08-08 Git integrity audit found a previously dangling GitHub Desktop stash commit with
+  the older notebook and large demo artifacts. Local tag
+  `archive/github-desktop-main-stash-2026-05-06` now preserves commit `3741add`; no object pruning or
+  artifact deletion was performed.
 - No package move, shim removal, artifact relocation, notebook archival, or other structural choice
   was treated as cleanup. Those remain tested work-plan slices.
 
@@ -348,12 +355,12 @@ downloads after the sandboxed attempt could not resolve DNS; no provider API or 
 
 ## Risks and non-completions
 
-- This checkpoint intentionally captures both the new foundation and older worktree changes whose
-  provenance was not reconstructed. Use it as the recovery boundary before cleanup or moves and
-  follow `docs/cleanup-plan.md`.
-- The worktree was already dirty. Preserve the modified notebook, deleted `src/adapters`,
-  `src/domain`, and `src/interfaces` stubs, provider/data changes, and other untracked work unless
-  provenance is established. Do not use reset/checkout as cleanup.
+- Recovery commit `91beccf` intentionally captures the original foundation and older changes whose
+  provenance was not reconstructed. The tracked tree was clean before the 2026-08-08 documentation
+  reconciliation; do not rewrite that recovery history merely to make it more granular.
+- Ignored local artifacts and cache remnants are not pending source work. Preserve them until their
+  reproducibility or backup is established. The archival tag for `3741add` is local and must not be
+  pruned or deleted as routine cleanup.
 - `requirements.txt` is now a labeled legacy list; `pyproject.toml` plus `uv.lock` are authoritative.
 - Graph NPZ/PyTorch files remain derived caches, not canonical data; their typed manifest and gold
   source are authoritative. Legacy independently built arrays still lack masks/lineage and remain
@@ -398,6 +405,7 @@ downloads after the sandboxed attempt could not resolve DNS; no provider API or 
 
 - Workspace behavior: `AGENTS.md`
 - Owner authority: `DECISIONS.md`
+- Commit/milestone trace: `docs/implementation-history.md`
 - Executable roadmap: `WORKPLAN.md`
 - Resumption skill: `.agents/skills/maintain-project-context/`
 - Architecture direction: `docs/proposed-architecture.md`

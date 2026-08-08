@@ -1,6 +1,7 @@
 # Non-Destructive Cleanup and Migration Plan
 
-Status: safe hygiene steps 1-4 completed on 2026-07-30; structural migration remains incremental.
+Status: safe hygiene and history audits completed through 2026-08-08; structural migration remains
+incremental.
 
 ## Why cleanup is gated
 
@@ -59,6 +60,21 @@ turn into accidental loss or an unreviewable architecture rewrite.
   preserved. They are not evidence of a dirty Git worktree.
 - Package moves, compatibility-shim removal, notebook archival, and artifact relocation remain
   structural work. Perform them only in tested capability slices under the work plan.
+
+## 2026-08-08 history and integrity audit
+
+- The first-parent checkpoint history is linear from `91beccf` through the RT-5 implementation
+  commit `1d5ad3a`; `docs/implementation-history.md` maps those commits to milestones and governing
+  decisions. Documentation commit `7f8ef52` adds that ledger without changing a decision status.
+- The tracked worktree was clean before the documentation reconciliation. `git ls-files` found no
+  tracked `.DS_Store`, cache, `.env.local`, artifact, distribution, or MLflow output path, and
+  `git check-ignore` confirmed the expected local exclusions.
+- `git fsck --full --no-progress` found no corrupt reachable object. It exposed GitHub Desktop stash
+  commit `3741add` as dangling, so local annotated tag
+  `archive/github-desktop-main-stash-2026-05-06` now preserves it. The commit contains the older
+  notebook and large demo artifacts; no `git gc`, prune, or deletion was run.
+- The checkpoint branch has no upstream and remains unpushed. Local branches and the archive tag are
+  not a remote backup.
 
 ## Completion checks
 
