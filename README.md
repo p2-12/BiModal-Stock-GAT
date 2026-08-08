@@ -16,6 +16,8 @@ Start here:
 - [`WORKPLAN.md`](WORKPLAN.md) — phased repository-wide build plan and gates.
 - [`DECISIONS.md`](DECISIONS.md) — proposals that require owner approval.
 - [`HANDOFF.md`](HANDOFF.md) — exact current state and next action for another agent.
+- [`docs/implementation-history.md`](docs/implementation-history.md) — commit-to-milestone and
+  decision trace for the local checkpoint branch.
 - [`docs/proposed-architecture.md`](docs/proposed-architecture.md) — target system and attention
   research hypothesis.
 - [`docs/knowledge/`](docs/knowledge/) — repository audit, source-linked model research, and the

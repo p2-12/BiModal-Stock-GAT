@@ -2,6 +2,8 @@
 
 The project owner makes project-level decisions. Agents may research, recommend, and record
 tradeoffs, but must not convert a proposal into a decision without explicit owner approval.
+Commit-level implementation evidence is indexed in `docs/implementation-history.md`; a commit never
+constitutes approval by itself.
 
 ## Status definitions
 
